@@ -48,6 +48,19 @@ class ConsoleNoiseFilter(logging.Filter):
         return True
 
 
+class ConsoleHandledFilter(logging.Filter):
+    """Drop records that the caller already rendered to the console.
+
+    ``lib.warnings.emit_warning(..., console=...)`` prints a Rich line and
+    marks the log record with ``skip_console=True``. Without this filter the
+    same warning would appear twice: once plain from logging and once styled
+    from Rich. The file handler still receives the record.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not getattr(record, "skip_console", False)
+
+
 def setup_logging(
     debug: bool = False,
     log_file: Optional[str] = DEFAULT_LOG_FILE,
@@ -88,6 +101,9 @@ def setup_logging(
     console_handler = logging.StreamHandler(sys.stdout)
     console_handler.setLevel(console_level)
     console_handler.setFormatter(logging.Formatter(CONSOLE_FORMAT))
+    # Callers such as lib.warnings may already print a styled warning; don't
+    # duplicate it through the console handler (the file handler keeps it).
+    console_handler.addFilter(ConsoleHandledFilter())
     # Redam chatter pihak ketiga di console (tetap utuh di file log).
     # Pada mode DEBUG kita sengaja membiarkannya lewat untuk troubleshooting.
     if console_level > logging.DEBUG:

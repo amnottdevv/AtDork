@@ -62,6 +62,11 @@ atdork -q "target" --tor --strict
 atdork -q "target" --proxy-file proxies.txt --strict --ip-guard
 ```
 
+IP Guard also works without `--strict`: leaks are reported as warnings and the
+run continues. With `--strict`, a confirmed real-IP leak stops the run. When
+multiple proxies are configured without `--ip-guard`, AtDork prints a
+`[warnings]` advisory with the flag to enable.
+
 ### With Custom Proxy Settings
 ```bash
 atdork -q "target" --proxy-file proxies.txt --strict \
@@ -172,7 +177,7 @@ AtDork integrates with Tor by connecting to the local SOCKS5 proxy:
 | `--strict` | Fail if all proxies are down (no direct fallback) | Disabled |
 | `--proxy-cooldown` | Cooldown after proxy failure (seconds) | 60 |
 | `--max-failures` | Remove proxy after N consecutive failures | 3 |
-| `--ip-guard` | Enable IP leak detection (requires --strict) | Disabled |
+| `--ip-guard` | Enable IP leak detection (warns; stops only with `--strict`) | Disabled |
 
 ---
 

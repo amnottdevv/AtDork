@@ -1,17 +1,22 @@
 # Engines & Providers
 
-AtDork searches through two kinds of engines:
+AtDork searches through three kinds of engines:
 
-1. **Built-in scraping engines** — provided by the `ddgs` library, no account
-   needed (default behaviour).
-2. **Third-party API providers** — official paid/free search APIs
+1. **Built-in `ddgs` engines** — provided by the `ddgs` library, no account
+   needed (`-m ddgs`, default). Includes Google, Bing, Brave, Wikipedia, ...
+2. **Atgne native engines** — AtDork's own scrapers (`-m Atgne`), implemented
+   with `primp` (browser TLS/HTTP2 impersonation) and `lxml` (XPath parsing).
+   Supported: **DuckDuckGo**, **Mojeek**, **Startpage**.
+3. **Third-party API providers** — official paid/free search APIs
    (**Serper.dev**, **SerpApi**, **Brave Search API**), configured under
    `engines:` in `atdork.yml`. Deterministic results, higher reliability, but
    they consume your API credits.
 
-Both kinds are selected the same way — with `--backend`, `search.backend`, or
-a `profiles:` chain — and both feed the identical downstream pipeline
-(validation, filtering, dedupe, cache, resume, output formats).
+All kinds are selected the same way — with `--backend`, `search.backend`, or
+a `profiles:` chain — and feed the identical downstream pipeline
+(validation, filtering, dedupe, cache, resume, output formats). The
+`-m/--method` flag chooses the scraping implementation; API providers keep
+working with either method.
 
 ---
 
@@ -35,6 +40,10 @@ The **default fallback chain** (when `search.fallback` is not configured) is:
 duckduckgo → bing → brave → mojeek → startpage → wikipedia
 ```
 
+With `-m Atgne`, the native default chain is
+`duckduckgo → mojeek → startpage` (ddgs-only names in a custom
+`search.fallback` are skipped).
+
 ```bash
 atdork -q "inurl:admin"                    # auto
 atdork -q "inurl:admin" --backend google   # force one scraping backend
@@ -42,6 +51,45 @@ atdork -q "test" --no-fallback-backends    # single backend only, no chain
 ```
 
 No API key, no account, no config required.
+
+---
+
+## Atgne native engines (`-m Atgne`)
+
+Atgne is AtDork's own scrape layer. It parses the engines directly instead of
+calling `ddgs`:
+
+| Backend | Endpoint | Notes |
+|---------|----------|-------|
+| `duckduckgo` | `html.duckduckgo.com/html/` | POST, no JavaScript required. |
+| `mojeek` | `www.mojeek.com/search` | Independent index, GET. |
+| `startpage` | `www.startpage.com/sp/search` | Google-backed, one-time `sc` token. |
+
+```bash
+atdork -q "inurl:admin" -m Atgne                    # fan-out over all three
+atdork -q "inurl:admin" -m Atgne --backend mojeek   # one native engine
+atdork -q "inurl:admin" -m Atgne --backend duckduckgo,startpage
+atdork -q "inurl:admin" -m ddgs --backend bing      # ddgs-only engine
+```
+
+Validation happens before any request is made. Atgne rejects engines it does
+not implement instead of silently returning no results:
+
+```text
+Error: backend 'bing' is not supported by -m Atgne
+(supported: duckduckgo, mojeek, startpage).
+Try -m ddgs — 'bing' is delegated to ddgs.
+```
+
+`-m Atgne` is case-insensitive, and `auto` fans out over all three native
+engines concurrently, merging duplicate URLs by engine agreement. Anti-bot
+challenge pages are reported as `blocked` (and the normal fallback chain is
+used) rather than treated as an empty result.
+
+> **Dependencies:** `primp` and `lxml` are now direct dependencies. Atgne still
+> scrapes the upstream engines — it is not a self-hosted index. Expect the same
+> IP-based blocking as any scraper; use `--proxy` or a residential egress when
+> an engine serves a CAPTCHA.
 
 ---
 
@@ -126,7 +174,9 @@ For every backend name AtDork tries, resolution order is:
    → use the API provider. A configured name **overrides** a built-in backend
    with the same name (`engines.brave` → Brave Search API instead of
    ddgs scraping).
-2. Otherwise → built-in `ddgs` scraping path.
+2. Otherwise → the scraping path selected by `-m`:
+   `ddgs` (default) for all ddgs engines, or `Atgne` for DuckDuckGo, Mojeek
+   and Startpage.
 
 ```bash
 # API directly
@@ -155,7 +205,7 @@ Behaviour:
 | single backend + chain | that backend, then the chain |
 | comma list (`google,serper`) | used as-is |
 | profile name | profile list as-is (even with `--no-fallback-backends`) |
-| no chain configured | built-in ddgs default chain |
+| no chain configured | built-in ddgs chain, or the three Atgne engines under `-m Atgne` |
 
 What happens on **provider errors**:
 

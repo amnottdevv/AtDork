@@ -193,7 +193,7 @@ Collects and displays runtime statistics:
 |------|-------------|---------|
 | `--resilient` | Enable circuit breaker & backend fallback | Disabled |
 | `--adaptive-delay` | Enable adaptive rate limiting | Disabled |
-| `--ip-guard` | Enable IP leak detection (requires --strict) | Disabled |
+| `--ip-guard` | Enable IP leak detection (warns; stops only with `--strict`) | Disabled |
 | `--retries` | Retry attempts on failure | 2 |
 | `--delay` | Base delay between requests (seconds) | 0 |
 | `--proxy-cooldown` | Cooldown after proxy failure (seconds) | 60 |

@@ -139,3 +139,15 @@ See [Docker](docker.md) for volumes, bind mounts, and compose examples.
     * Reset the history by deleting `<env>/state/watch/<name>.json` (or `watch remove` + `watch add`) — the next run becomes a fresh baseline.
     * Confirm the watch state file is the one you think it is: environments keep their own (`atdork --env <path> watch list`).
     * Full guide: [Watch Mode](features/watch.md).
+
+## 15. Atgne: "backend 'bing' is not supported by -m Atgne"
+
+* **Symptom:** `-m Atgne --backend bing` exits immediately with a hint to use `-m ddgs`.
+* **Cause:** The native Atgne layer only implements DuckDuckGo, Mojeek and Startpage. ddgs-only engines (Google, Bing, Brave, Wikipedia, Yandex, Yahoo) are rejected instead of silently returning empty results.
+* **Mitigation Actions:**
+    * Use a native engine: `-m Atgne --backend duckduckgo`, `mojeek`, `startpage`, or `auto`.
+    * Use the ddgs implementation for other engines: `-m ddgs --backend bing`.
+      Delegation is left to ddgs: some ddgs releases mark Bing/Yandex as
+      disabled and fall back to `auto`, so check ddgs's own warning if Bing
+      results stay empty.
+    * If Atgne returns `blocked: anti-bot challenge page`, the engine served a CAPTCHA/challenge — rotate `--proxy` or retry later. This is an IP reputation issue, not a parser failure.

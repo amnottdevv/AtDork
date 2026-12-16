@@ -134,7 +134,7 @@ atdork --run-workflow recon-acme --workflow-resume
 | `steps` | list | The step definitions, executed in order. |
 | `on_error` | `stop` \| `continue` | Default failure policy for all steps. Default `stop`. |
 | `worker_overrides` | mapping | Search kwargs merged on top of every step's kwargs (see below). |
-| *search keys* | | Workflow-wide defaults for any step search kwarg: `backend`, `max_results`, `region`, `safesearch`, `timelimit`, `timeout`, `retries`, `delay`, `user_agent`, `verify`, `fallback_backends`, `fallback_chain`, `forced_proxy`. |
+| *search keys* | | Workflow-wide defaults for any step search kwarg: `backend`, `method`, `max_results`, `region`, `safesearch`, `timelimit`, `timeout`, `retries`, `delay`, `user_agent`, `verify`, `fallback_backends`, `fallback_chain`, `forced_proxy`. |
 
 ### Step keys
 
@@ -250,8 +250,8 @@ outputs:
 
 Workflows use the normal search machinery: `backend` accepts scraping
 backends, API engines (`serper`, `serpapi`, `brave`) and `profiles:` names;
-`fallback_chain`/`search.fallback` and the `--resilient` circuit breaker
-apply per query. Each step query counts against your API quota — run
+`method` selects `ddgs` or native `Atgne`; `fallback_chain`/`search.fallback`
+and the `--resilient` circuit breaker apply per query. Each step query counts against your API quota — run
 `--dry-run` first, keep `max_results` sane, and prefer scraping backends for
 exploratory steps with API backends reserved for `worker_overrides` on the
 steps that need them.

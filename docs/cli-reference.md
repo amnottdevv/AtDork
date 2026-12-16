@@ -27,6 +27,7 @@ Complete reference for all command-line arguments available in AtDork.
 | `--safesearch` | Choice | `moderate` | SafeSearch level: `on`, `moderate`, `off` |
 | `--timelimit` | Choice | None | Time filter: `d`, `w`, `m`, `y` |
 | `--backend` | String | `auto` | Search engine(s), comma-separated — scraping backends, API engines (`serper`, `serpapi`, `brave`), or a `profiles:` name. See [Engines & Providers](engines.md). |
+| `-m`, `--method` | Choice | `ddgs` | Scraping implementation: `ddgs` (all ddgs engines) or `Atgne` (native DuckDuckGo, Mojeek, Startpage). Unsupported backends fail with a `-m ddgs` hint. |
 | `--user-agent` | String | None | Custom User-Agent (auto-rotate if None) |
 | `--timeout` | Integer | `10` | Request timeout in seconds |
 | `--retries` | Integer | `2` | Retry attempts on failure |
@@ -41,7 +42,7 @@ Complete reference for all command-line arguments available in AtDork.
 | `--max-fallback-failures` | Integer | `3` | Failures before fallback to sequential |
 | `--resilient` | Boolean | `false` | Enable circuit breaker & backend fallback |
 | `--adaptive-delay` | Boolean | `false` | Enable adaptive rate limiting |
-| `--ip-guard` | Boolean | `false` | Enable IP leak detection (requires `--strict`) |
+| `--ip-guard` | Boolean | `false` | Enable IP leak detection (warns; stops only with `--strict`) |
 | `--exec` | String | None | Execute command on each result (`{}` = URL) |
 | `--exec-on-vuln` | String | None | Execute command only on vulnerable results |
 | `--exec-parallel` | Integer | `1` | Parallel processes for `--exec` |
@@ -199,7 +200,7 @@ cycle. Full guide: [Watch Mode](features/watch.md).
 | `--batch-file FILE` | File of dorks, one per line (repeatable on `add`). |
 | `--database-dork SPEC` | Database dork spec, e.g. `@ghdb/01_footholds`. |
 | `--notify TARGET` | Webhook target (`discord:` / `slack:` / `telegram:`). Stored on `add`, overridable on `run`. |
-| `--backend`, `--max-results`, `--timeout`, `--retries`, `--delay`, `--region`, `--safesearch`, `--timelimit` | Search options (stored on `add`, overridable on `run`). |
+| `--backend`, `--method`, `--max-results`, `--timeout`, `--retries`, `--delay`, `--region`, `--safesearch`, `--timelimit` | Search options (stored on `add`, overridable on `run`). |
 | `--dry-run` (run) | Resolve the dorks and exit — nothing searched. |
 | `--concurrency N` (run) | Parallel dork workers (default 1). |
 | `--all` (run) | Run every saved watch. |
@@ -294,6 +295,7 @@ implicitly when any `--<plugin>-*` argument is present.
 | `--safesearch` | Filter adult content: `on` (strict), `moderate` (default), `off` (none). |
 | `--timelimit` | Restrict results by time: `d` (day), `w` (week), `m` (month), `y` (year). |
 | `--backend` | Search engine(s) to use. Options: `google`, `bing`, `duckduckgo`, `startpage`, `yandex`, `auto`, a comma-separated list — or an API engine configured under `engines:` in `atdork.yml` (`serper`, `serpapi`, `brave`) or a `profiles:` chain name. See [Engines & Providers](engines.md). |
+| `-m`, `--method` | Scraping implementation: `ddgs` (default) or `Atgne`. Atgne supports `duckduckgo`, `mojeek`, `startpage`; other backends are rejected with a `-m ddgs` hint. |
 
 ---
 
@@ -428,7 +430,7 @@ atdork --database-dork @cms --database-r 50 --database-seed 7 # random 50, repro
 | :--- | :--- |
 | **Core** | `-q`, `-r`, `--batch-file`, `--template`, `--interactive` |
 | **Output** | `-o`, `--output-dir`, `--format`, `-v`, `--no-snippet` |
-| **Search** | `--region`, `--safesearch`, `--timelimit`, `--backend` |
+| **Search** | `--region`, `--safesearch`, `--timelimit`, `--backend`, `-m`/`--method` |
 | **Network** | `--user-agent`, `--timeout`, `--retries`, `--delay`, `--no-verify` |
 | **Proxy** | `--proxy`, `--proxy-file`, `--tor`, `--strict`, `--proxy-cooldown`, `--max-failures`, `--ip-guard` |
 | **Resilience** | `--resilient`, `--adaptive-delay`, `--concurrency`, `--max-fallback-failures`, `--no-fallback-backends` |

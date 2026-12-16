@@ -69,16 +69,17 @@ SUBSTITUTION_KEYS = ("target", "step", "date", "run_id")
 #: Search-dork keyword arguments a workflow/step may set (subset of
 #: ``search_dork`` — passed through ``run_batch``).
 STEP_SEARCH_KEYS = {
-    "backend", "max_results", "region", "safesearch", "timelimit", "timeout",
-    "retries", "delay", "user_agent", "verify", "fallback_backends",
-    "fallback_chain", "forced_proxy",
+    "backend", "method", "max_results", "region", "safesearch", "timelimit",
+    "timeout", "retries", "delay", "user_agent", "verify",
+    "fallback_backends", "fallback_chain", "forced_proxy",
 }
 
 _INT_SEARCH_KEYS = {"max_results", "timeout", "retries"}
 _FLOAT_SEARCH_KEYS = {"delay"}
 _BOOL_SEARCH_KEYS = {"verify", "fallback_backends"}
 _STR_SEARCH_KEYS = {
-    "backend", "region", "safesearch", "timelimit", "user_agent", "forced_proxy",
+    "backend", "method", "region", "safesearch", "timelimit", "user_agent",
+    "forced_proxy",
 }
 
 OUTPUT_FORMATS = {"txt", "json", "csv"}
@@ -155,6 +156,10 @@ def _check_search_types(scope: Dict[str, Any], where: str,
         elif key in _STR_SEARCH_KEYS:
             if not isinstance(value, str) or not value.strip():
                 errors.append(f"{where}.{key}: must be a non-empty string")
+            elif key == "method" and value.strip().lower() not in ("ddgs", "atgne"):
+                errors.append(
+                    f"{where}.{key}: must be 'ddgs' or 'Atgne'"
+                )
         elif key == "fallback_chain":
             if isinstance(value, str):
                 continue

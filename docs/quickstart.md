@@ -15,6 +15,19 @@ backend.
 atdork -q "site:gov filetype:pdf" -r 10
 ```
 
+### Choosing the search implementation
+
+`-m/--method` selects the scraping layer:
+
+```bash
+atdork -q "inurl:admin" -m Atgne                    # native: DDG, Mojeek, Startpage
+atdork -q "inurl:admin" -m Atgne --backend mojeek   # one native engine
+atdork -q "inurl:admin" -m ddgs --backend bing      # full ddgs engine set
+```
+
+Atgne rejects engines it does not implement (`bing`, `google`, ...) with a
+clear `-m ddgs` hint instead of returning empty results.
+
 ## 2. Storing Extracted Data to Disk
 
 Save search index outputs straight to a cleanly parsed JSON payload file for

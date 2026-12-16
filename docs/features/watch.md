@@ -66,9 +66,10 @@ is kept — so you never get re-notified about old findings.
 | `atdork watch run --all` | Run every watch. |
 | `atdork watch remove <name>` | Delete the watch **and** its history. |
 
-Stored search options (`--backend`, `--max-results`, `--timeout`, `--retries`,
-`--delay`, `--region`, `--safesearch`, `--timelimit`) are written into the watch
-on `watch add` (defaults come from your config) and can be overridden per run —
+Stored search options (`--backend`, `--method`, `--max-results`, `--timeout`,
+`--retries`, `--delay`, `--region`, `--safesearch`, `--timelimit`) are written
+into the watch on `watch add` (defaults come from your config) and can be
+overridden per run —
 `atdork watch run acme --max-results 50` changes that cycle only.
 
 Useful `run` flags:

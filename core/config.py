@@ -13,7 +13,7 @@ Layered discovery (lowest → highest precedence):
 Schema v2 adds nested sections while keeping every legacy flat key working:
 
     version: 2
-    search:    {backend, fallback, max_results, region, ...}   # search knobs
+    search:    {backend, method, fallback, max_results, region, ...}  # knobs
     engines:   {serper: {type: api, api_key: ${SERPER_API_KEY}, qps: 1}, ...}
     profiles:  {resilient: [google, serper, brave]}
     resilience:{circuit_breaker: {...}, cooldown: ...}
@@ -41,6 +41,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "safesearch": "moderate",
     "timelimit": None,
     "backend": "auto",
+    "method": "ddgs",
     "timeout": 10,
     "retries": 2,
     "delay": 0.0,
@@ -81,8 +82,8 @@ SECTION_DEFAULTS: Dict[str, Dict[str, Any]] = {
 
 # Keys accepted inside the `search:` section (subset of search-related knobs).
 SEARCH_KEYS = {
-    "max_results", "region", "safesearch", "timelimit", "backend", "fallback",
-    "timeout", "retries", "delay", "user_agent", "proxy", "proxy_file", "tor",
+    "max_results", "region", "safesearch", "timelimit", "backend", "method",
+    "fallback", "timeout", "retries", "delay", "user_agent", "proxy", "proxy_file", "tor",
     "strict", "proxy_cooldown", "max_failures", "concurrency",
     "batch_separator", "resilient", "adaptive_delay", "no_fallback_backends",
 }
@@ -190,6 +191,15 @@ def _validate_layer(data: Dict[str, Any], source: str) -> None:
             f"{source}: unknown search key(s): {', '.join(sorted(bad))} "
             f"(known: {', '.join(sorted(SEARCH_KEYS))})"
         )
+
+    for method_value in (search.get("method"), data.get("method")):
+        if method_value is not None and str(method_value).strip().lower() not in (
+            "ddgs", "atgne",
+        ):
+            raise ConfigError(
+                f"{source}: search.method {method_value!r} is not supported "
+                "(supported: ddgs, Atgne)"
+            )
 
     engines = _require_dict(data, "engines", source)
     for name, spec in engines.items():

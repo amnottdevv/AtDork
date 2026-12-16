@@ -8,7 +8,12 @@ import time
 import random
 import logging
 from typing import Optional, List, Dict, Any
-from ddgs import DDGS
+
+try:
+    from ddgs import DDGS
+except ImportError:  # pragma: no cover - Atgne can work without ddgs
+    DDGS = None  # type: ignore[assignment]
+
 from core.providers import ProviderError, get_provider
 from core.user_agents_managements import get_random_user_agent
 from lib.redactor import redact_proxy_url
@@ -215,6 +220,7 @@ def search_dork(
     fallback_backends: bool = True,
     fallback_chain: Optional[List[str]] = None,
     forced_proxy: Optional[str] = None,
+    method: str = "ddgs",
 ) -> List[Dict[str, Any]]:
     """
     Execute a dork search with proxy rotation, backend fallback,
@@ -240,6 +246,10 @@ def search_dork(
             back to FALLBACK_BACKENDS.
         forced_proxy: Paksa proxy ini untuk percobaan pertama (dipakai oleh
             FallbackManager untuk menerapkan keputusan rotasi proxy).
+        method: Search implementation — ``ddgs`` (default, all ddgs engines)
+            or ``atgne``/``Atgne`` (native primp+lxml: duckduckgo, mojeek,
+            startpage). Unsupported backends fail fast with a hint to use
+            ``-m ddgs``.
 
     Returns:
         List of result dicts with keys 'title', 'href', 'body'.
@@ -249,6 +259,7 @@ def search_dork(
         SearchError: When all backends and retries are exhausted.
     """
     # ── User-Agent ─────────────────────────────────────────────────────
+    explicit_user_agent = user_agent is not None
     if user_agent is None:
         user_agent = get_random_user_agent()
         logger.debug("Using random UA: %s...", user_agent[:60])
@@ -260,9 +271,36 @@ def search_dork(
         fallback_chain = _config_section("search").get("fallback")
     chain = _normalize_chain(fallback_chain)
     profiles = _config_section("profiles")
-    backends_to_try = resolve_backend_queue(
-        backend, fallback_backends, chain, profiles or None
-    )
+
+    method_value = str(method or "ddgs").strip().lower()
+    if method_value not in ("ddgs", "atgne"):
+        raise ProviderConfigError(
+            f"unknown search method {method!r} (supported: ddgs, Atgne)"
+        )
+
+    atgne_search_auto = None
+    atgne_search_engine = None
+    if method_value == "atgne":
+        # Lazy import: primp/lxml are only needed for the native engine.
+        from core.atgne import plan_backends, search_auto, search_engine
+
+        atgne_search_auto = search_auto
+        atgne_search_engine = search_engine
+        try:
+            backends_to_try = plan_backends(
+                backend, fallback_backends, chain, profiles or None
+            )
+        except ProviderError as exc:
+            raise ProviderConfigError(str(exc)) from None
+    else:
+        backends_to_try = resolve_backend_queue(
+            backend, fallback_backends, chain, profiles or None
+        )
+
+    # Atgne lets primp keep its coherent browser UA unless the user explicitly
+    # asked for one; mixing a random UA with a different TLS profile is more
+    # suspicious than letting primp impersonate consistently.
+    atgne_user_agent = user_agent if explicit_user_agent else None
 
     last_error: Optional[SearchError] = None
     config_error: Optional[SearchError] = None
@@ -337,7 +375,46 @@ def search_dork(
                         "Provider %s returned %d results in %.2fs",
                         backend_name, len(results), elapsed
                     )
+                elif method_value == "atgne":
+                    # Native Atgne scrape (primp + lxml).
+                    start_time = time.time()
+                    if backend_name in ("auto", "all"):
+                        results = atgne_search_auto(
+                            query,
+                            max_results=max_results,
+                            region=region,
+                            safesearch=safesearch,
+                            timelimit=timelimit,
+                            timeout=current_timeout,
+                            proxy=current_proxy,
+                            verify=verify,
+                            user_agent=atgne_user_agent,
+                        )
+                    else:
+                        results = atgne_search_engine(
+                            backend_name,
+                            query,
+                            max_results=max_results,
+                            region=region,
+                            safesearch=safesearch,
+                            timelimit=timelimit,
+                            timeout=current_timeout,
+                            proxy=current_proxy,
+                            verify=verify,
+                            user_agent=atgne_user_agent,
+                        )
+                    elapsed = time.time() - start_time
+                    logger.debug(
+                        "Atgne %s returned %d results in %.2fs",
+                        backend_name, len(results), elapsed
+                    )
                 else:
+                    if DDGS is None:
+                        raise ProviderError(
+                            "config",
+                            "ddgs is not installed; use -m Atgne for the "
+                            "native engines or install ddgs.",
+                        )
                     ddgs = DDGS(timeout=current_timeout, proxy=current_proxy, verify=verify)
 
                     # Set custom User-Agent header

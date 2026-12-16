@@ -18,6 +18,7 @@ search:
   safesearch: "moderate"       # on | moderate | off
   timelimit: null              # d | w | m | y | null
   backend: "auto"              # auto | scraping backend | API engine | profile
+  method: "ddgs"               # ddgs | Atgne (DuckDuckGo/Mojeek/Startpage)
   fallback:                    # explicit fallback chain (optional):
     - google                   # replaces the built-in ddgs chain
     - serper

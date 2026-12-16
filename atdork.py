@@ -6,6 +6,10 @@ Author  : alzzmarket
 GitHub  : github.com/amnottdevv/atdork
 
 Changelog (1.4.1):
+  - Native search engine (Atgne): `-m Atgne` uses primp + lxml scrapers
+    for DuckDuckGo, Mojeek and Startpage; `-m ddgs` keeps every ddgs
+    engine. Unsupported combinations (e.g. `-m Atgne --backend bing`)
+    fail fast with a hint to use `-m ddgs`.
   - Plugin system: install extra Python tools from Atdork-DB and
     run them as `--<plugin>-<option>` flags on the main command.
       * Contract: a PLUGIN metadata literal (name/version/
@@ -164,6 +168,7 @@ from core.post_processor import PostProcessor, extract_urls, extract_vulnerable_
 from lib.display import show_banner, display_results
 from lib.storage import save_results
 from lib.validator import filter_results, get_filter_stats
+from lib.warnings import warn_proxy_safety
 from core.database import (
     Database,
     STATUS_PENDING,
@@ -298,7 +303,14 @@ def build_parser():
                         help="Search engine backend: auto, google, bing, duckduckgo, brave, "
                              "mojeek, startpage, wikipedia, ... — or an API engine configured "
                              "under engines: in atdork.yml (serper, serpapi, brave), or a "
-                             "chain name from profiles:.")
+                             "chain name from profiles:. With -m Atgne only "
+                             "duckduckgo/mojeek/startpage (+ API engines) are valid.")
+    parser.add_argument("-m", "--method", type=str.lower,
+                        choices=["ddgs", "atgne"], default="ddgs",
+                        help="Search implementation: ddgs (default, every ddgs "
+                             "engine) or Atgne (native primp+lxml: duckduckgo, "
+                             "mojeek, startpage). Unsupported --backend values "
+                             "fail fast with a -m ddgs hint.")
 
     # Request tuning
     parser.add_argument("--user-agent", type=str, help="Custom User-Agent.")
@@ -686,6 +698,7 @@ def _build_cache_params(args) -> Dict[str, Any]:
         "safesearch": args.safesearch,
         "timelimit": args.timelimit,
         "backend": args.backend,
+        "method": args.method,
         "max_results": args.max_results,
     }
 
@@ -903,7 +916,11 @@ def interactive_mode(db: Database):
     if db:
         db.add_query(query, STATUS_PENDING)
     try:
-        results = search_dork(query, max_results=max_results)
+        results = search_dork(
+            query,
+            max_results=max_results,
+            method=str(get_setting("method", "ddgs") or "ddgs").lower(),
+        )
     except SearchError as e:
         if db:
             db.add_query(query, STATUS_FAILED)
@@ -935,6 +952,26 @@ def cli_mode(args):
     _show_ascii_banner()
 
     args.max_results = max(1, min(100, args.max_results))
+    args.method = str(getattr(args, "method", "ddgs") or "ddgs").strip().lower()
+    if args.method not in ("ddgs", "atgne"):
+        console.print(
+            f"[red]Error: unknown search method {args.method!r} "
+            "(supported: ddgs, Atgne).[/red]"
+        )
+        sys.exit(2)
+
+    # Fail fast before touching the database/proxies: Atgne only implements
+    # duckduckgo, mojeek and startpage. Other ddgs scrapers (e.g. bing) must
+    # be requested through `-m ddgs`.
+    if args.method == "atgne":
+        from core.atgne import validate_backend
+        from core.providers import ProviderError
+
+        try:
+            validate_backend(args.backend, profiles=get_setting("profiles") or {})
+        except ProviderError as exc:
+            console.print(f"[red]Error: {exc}[/red]")
+            sys.exit(2)
 
     # Database connection (SQLite history/dedup)
     db = Database(args.db_path) if (args.resume or args.history or args.export_db or not args.no_dedup) else None
@@ -1100,6 +1137,15 @@ def cli_mode(args):
     # Setup case modules
     case_modules = _setup_case_modules(args, proxy_manager)
 
+    # Warn if proxy rotation is used without leak detection. This lives in
+    # lib/warnings.py so future safety advisories have one consistent shape.
+    warn_proxy_safety(
+        len(getattr(proxy_manager, "proxies", []) or []) if proxy_manager else 0,
+        ip_guard_enabled=bool(args.ip_guard),
+        strict=bool(args.strict),
+        console=console,
+    )
+
     # Setup cache
     cache = _setup_cache(args)
     cache_params = _build_cache_params(args) if cache else None
@@ -1123,6 +1169,7 @@ def cli_mode(args):
         "safesearch": args.safesearch, "timelimit": args.timelimit, "backend": args.backend,
         "user_agent": args.user_agent, "verify": not args.no_verify,
         "fallback_backends": not args.no_fallback_backends,
+        "method": args.method,
     }
 
     val_kwargs = _parse_validation_args(args)
@@ -2244,13 +2291,16 @@ def workflow_cli(argv: List[str], workspace=None) -> int:
 
 # ── Watch mode (core/watch.py) ─────────────────────────────────────────────
 
-WATCH_OPTION_KEYS = ("backend", "max_results", "timeout", "retries", "delay",
-                     "region", "safesearch", "timelimit")
+WATCH_OPTION_KEYS = ("backend", "method", "max_results", "timeout", "retries",
+                     "delay", "region", "safesearch", "timelimit")
 
 
 def _watch_add_search_flags(parser) -> None:
     """Search flags shared by `watch add` and `watch run`."""
     parser.add_argument("--backend", help="Search backend for this watch.")
+    parser.add_argument("-m", "--method", type=str.lower,
+                        choices=["ddgs", "atgne"],
+                        help="Search method for this watch (ddgs or Atgne).")
     parser.add_argument("--max-results", type=int, dest="max_results",
                         help="Results per dork.")
     parser.add_argument("--timeout", type=int, help="Request timeout (seconds).")
@@ -2360,13 +2410,27 @@ def watch_cli(argv: List[str], workspace=None) -> int:
 
     try:
         if args.command == "add":
+            options = _watch_options(args, fill_defaults=True)
+            if str(options.get("method", "")).lower() == "atgne":
+                from core.atgne import validate_backend
+                from core.providers import ProviderError
+
+                try:
+                    validate_backend(
+                        options.get("backend", "auto"),
+                        profiles=get_setting("profiles") or {},
+                    )
+                except ProviderError as exc:
+                    console.print(f"[red]Error: {exc}[/red]")
+                    return 2
+
             record = add_watch(
                 args.name,
                 dorks=args.dorks,
                 batch_files=args.batch_files,
                 database=args.database,
                 notify=args.notify,
-                options=_watch_options(args, fill_defaults=True),
+                options=options,
                 workspace=workspace,
             )
             console.print(f"[green]✔[/green] watch [cyan]{record['name']}[/cyan] "

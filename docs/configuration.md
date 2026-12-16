@@ -47,6 +47,7 @@ search:
   safesearch: "moderate"       # on | moderate | off
   timelimit: null              # d | w | m | y | null
   backend: "auto"              # auto, google, serper, a profile name, ...
+  method: "ddgs"               # ddgs | Atgne (DuckDuckGo/Mojeek/Startpage)
   fallback:                    # explicit fallback chain (see engines.md)
     - google
     - serper
@@ -106,7 +107,8 @@ root (legacy style) or the built-in default.
 | `safesearch` | str | `moderate` | `on`, `moderate`, `off`. |
 | `timelimit` | str/null | `null` | `d`, `w`, `m`, `y`. |
 | `backend` | str | `auto` | Backend, comma list, API engine, or profile name. |
-| `fallback` | list/str | *(ddgs default chain)* | Explicit fallback order, e.g. `[google, serper, brave]`. Replaces the built-in chain; also feeds `--resilient`. |
+| `method` | str | `ddgs` | Scraping implementation: `ddgs` (all ddgs engines) or `Atgne` (native DuckDuckGo/Mojeek/Startpage). |
+| `fallback` | list/str | *(ddgs default chain)* | Explicit fallback order, e.g. `[google, serper, brave]`. Replaces the built-in chain; also feeds `--resilient`. Under `method: Atgne`, ddgs-only names are skipped. |
 | `timeout` | int | `10` | Per-attempt timeout (seconds). |
 | `retries` | int | `2` | Retries per backend. |
 | `delay` | float | `0.0` | Delay between requests (seconds). |

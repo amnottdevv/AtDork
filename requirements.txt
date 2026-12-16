@@ -1,4 +1,6 @@
 ddgs>=7.0
+primp>=1.3
+lxml>=4.9
 rich>=13.0
 pyfiglet>=0.8
 pyyaml>=6.0

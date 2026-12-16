@@ -18,6 +18,7 @@
 
 - 🚀 **Blazing fast** – Multi‑threaded batch processing with configurable concurrency.
 - 🔍 **Multi‑engine** – Queries DuckDuckGo, Google, Bing, Startpage, Yandex, Yahoo, and more.
+- 🧭 **Native Atgne engine** – `-m Atgne` uses AtDork's own `primp` + `lxml` scrapers for DuckDuckGo, Mojeek and Startpage; `-m ddgs` keeps the full ddgs engine set. Unsupported combinations fail fast with a clear hint.
 - 🛡️ **Anonymous** – Built‑in proxy rotation, Tor integration, strict mode to prevent IP leaks. IP leak detection (`--ip-guard`) stops the scan immediately if your real IP is exposed.
 - 🧹 **Clean results** – Automatic spam filtering, URL validation, and deduplication.
 - 📊 **Professional output** – Export to JSON, CSV, TXT; SQLite database for history and resume. CSV exports are protected against formula injection.
@@ -125,6 +126,7 @@ atdork -q "inurl:product.php?id=" -r 50 --backend google --region uk-en --safese
 | `-q` | Your dork query |
 | `-r` | Number of results (max 100) |
 | `--backend` | Search engine: `google`, `bing`, `duckduckgo`, `startpage`, `yandex`, `auto` |
+| `-m`, `--method` | `ddgs` (default) or `Atgne` (native DuckDuckGo/Mojeek/Startpage) |
 | `--region` | Region code: `us-en`, `uk-en`, `de-de`, `ru-ru`, etc. |
 | `--safesearch` | `on`, `moderate`, `off` |
 
@@ -502,6 +504,7 @@ links per watch, and a quiet cycle never sends a notification.
 | `--safesearch` | `on`, `moderate`, `off` | `moderate` |
 | `--timelimit` | `d`, `w`, `m`, `y` | |
 | `--backend` | Search engine(s) | `auto` |
+| `-m`, `--method` | Scraping implementation: `ddgs` or `Atgne` | `ddgs` |
 | `--user-agent` | Custom User‑Agent | auto‑rotate |
 | `--timeout` | Request timeout (seconds) | 10 |
 | `--retries` | Retry attempts on failure | 2 |

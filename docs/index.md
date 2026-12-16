@@ -12,6 +12,7 @@ Unlike conventional dorking scripts that easily trigger captchas and face IP ban
 
 - **Blazing Fast Parallelism** – Highly optimized multi-threaded processing with configurable concurrency limits.
 - **Multi-Engine Aggregator** – Queries DuckDuckGo, Google, Bing, Startpage, Yandex, Yahoo, and more.
+- **Native Atgne Engine** – `-m Atgne` runs AtDork's own `primp` + `lxml` scrapers for DuckDuckGo, Mojeek and Startpage; `-m ddgs` keeps the full ddgs engine set.
 - **Ironclad Anonymity** – Native Tor integration, persistent proxy rotation pools, and `--ip-guard` to prevent identity leaks.
 - **Intelligent Resilience** – Built-in circuit breakers, adaptive jitter delays, and error classification algorithms.
 - **Seamless Pipelines** – Directly pipe discovered endpoints into vulnerability scanners like `wpscan` or `sqlmap`.
@@ -40,7 +41,7 @@ To master AtDork, explore the documentation layout based on your skill level:
 - **[Watch Mode](features/watch.md)** – Cron-friendly monitoring: report only new findings, with webhook alerts.
 - **[CLI Reference](cli-reference.md)** – The full master matrix containing all 50+ configuration flags.
 - **[Configuration](configuration.md)** – The `atdork.yml` guide: layered files, sections, `${ENV}` interpolation.
-- **[Engines & Providers](engines.md)** – Scraping engines plus Serper / SerpApi / Brave Search API providers.
+- **[Engines & Providers](engines.md)** – ddgs engines, native Atgne scrapers, plus Serper / SerpApi / Brave Search API providers.
 - **[Troubleshooting](troubleshooting.md)** – Common issues and how to resolve them.
 
 ---
@@ -74,7 +75,7 @@ To master AtDork, explore the documentation layout based on your skill level:
 | [Plugins](features/plugins.md) | Installable tools — `--<plugin>-<option>` flag system |
 | [Watch Mode](features/watch.md) | One-shot dork monitoring — `watch run`, new-findings-only alerts |
 | [Configuration](configuration.md) | `atdork.yml` v2: sections, layering, `${ENV}` interpolation |
-| [Engines & Providers](engines.md) | Built-in engines + Serper / SerpApi / Brave API providers |
+| [Engines & Providers](engines.md) | ddgs + native Atgne engines + Serper / SerpApi / Brave APIs |
 | [Resilience System](features/resilience-system.md) | Circuit breakers, adaptive delays, and fallback |
 | [Proxy & Anonymity](features/proxy-anonymity.md) | Proxy pools, Tor, strict mode, IP guard |
 | [Vulnerability Filter](features/filter-vuln.md) | Platform detection with custom wordlists |

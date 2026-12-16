@@ -88,6 +88,7 @@ nav:
       - CLI Reference: cli-reference.md
       - Configuration: configuration.md
       - Engines & Providers: engines.md
+      - Architecture & Refactor Plan: architecture.md
   - Support:
       - Troubleshooting: troubleshooting.md
       - Contributing: contributing.md
