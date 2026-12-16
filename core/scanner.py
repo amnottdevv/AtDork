@@ -9,16 +9,36 @@ import random
 import logging
 from typing import Optional, List, Dict, Any
 
-try:
-    from ddgs import DDGS
-except ImportError:  # pragma: no cover - Atgne can work without ddgs
-    DDGS = None  # type: ignore[assignment]
-
 from core.providers import ProviderError, get_provider
 from core.user_agents_managements import get_random_user_agent
 from lib.redactor import redact_proxy_url
 
 logger = logging.getLogger(__name__)
+
+
+#: Set to the ``ddgs`` class on first ``-m ddgs`` use.  It stays ``None``
+#: (and ``ddgs`` is never imported) for ``-m Atgne`` runs — the import is
+#: deferred to :func:`_import_ddgs` so the native path does not depend on the
+#: ``ddgs`` package being installed or even reachable.  Tests may still patch
+#: ``core.scanner.DDGS`` directly.
+DDGS = None  # type: ignore[assignment]
+
+
+def _import_ddgs():
+    """Import and return the ``ddgs.DDGS`` class, or ``None`` if unavailable."""
+    try:
+        from ddgs import DDGS as _DDGS  # noqa: N813 - third-party class name
+    except ImportError:  # pragma: no cover - Atgne works without ddgs
+        return None
+    return _DDGS
+
+
+def _ddgs_class():
+    """Return the ``ddgs`` class, importing it once, on the ``-m ddgs`` path."""
+    global DDGS
+    if DDGS is None:
+        DDGS = _import_ddgs()
+    return DDGS
 
 
 # ── Custom Exception Hierarchy ─────────────────────────────────────────────
@@ -409,13 +429,14 @@ def search_dork(
                         backend_name, len(results), elapsed
                     )
                 else:
-                    if DDGS is None:
+                    ddgs_cls = _ddgs_class()
+                    if ddgs_cls is None:
                         raise ProviderError(
                             "config",
                             "ddgs is not installed; use -m Atgne for the "
                             "native engines or install ddgs.",
                         )
-                    ddgs = DDGS(timeout=current_timeout, proxy=current_proxy, verify=verify)
+                    ddgs = ddgs_cls(timeout=current_timeout, proxy=current_proxy, verify=verify)
 
                     # Set custom User-Agent header
                     try:

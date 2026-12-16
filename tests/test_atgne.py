@@ -4,6 +4,10 @@ All parsing tests use offline HTML fixtures; no network is required.
 """
 
 import logging
+import os
+import subprocess
+import sys
+import textwrap
 
 import pytest
 
@@ -11,7 +15,7 @@ from core.atgne import plan_backends, search_engine, validate_backend
 from core.atgne.base import BaseEngine, normalize_url
 from core.atgne.engines import DuckDuckGoEngine, MojeekEngine, StartpageEngine
 from core.providers import ProviderError
-from core.scanner import ProviderConfigError, search_dork
+from core.scanner import ProviderConfigError, SearchError, search_dork
 from lib.warnings import reset_warnings
 
 
@@ -559,3 +563,117 @@ def test_pagination_is_capped_at_max_pages(monkeypatch):
 
     assert len(client.calls) == atgne_search.MAX_PAGES
     assert len(results) == atgne_search.MAX_PAGES
+
+
+# ── Import guard: ``-m Atgne`` must never load ddgs ─────────────────────────
+#
+# ``ddgs`` is a hard dependency of the project, so "just uninstall it" is not
+# an option.  Instead the guard runs a *fresh interpreter* that refuses to
+# import ``ddgs`` at all: any attempt raises AssertionError, which the parent
+# test sees as a failed subprocess.  This is what makes the claim "Atgne is
+# not ddgs-based" executable rather than aspirational.
+
+_GUARD_SCRIPT = textwrap.dedent("""
+    import sys
+
+    class BlockDdgs:
+        \"\"\"Refuse every attempt to import ddgs anywhere in this process.\"\"\"
+
+        def find_spec(self, name, path=None, target=None):
+            if name == "ddgs" or name.startswith("ddgs."):
+                raise AssertionError("Atgne path imported %r" % name)
+            return None
+
+    sys.meta_path.insert(0, BlockDdgs())
+
+    # Importing the search layer must not pull ddgs in.
+    import core.scanner
+    import core.atgne
+    assert "ddgs" not in sys.modules, "ddgs loaded at import time"
+    assert core.scanner.DDGS is None, "core.scanner imported ddgs eagerly"
+
+    # A full -m Atgne search, offline.
+    import core.atgne.search as atgne_search
+
+    class Response:
+        text = __DDG_HTML__
+        status_code = 200
+
+    class Client:
+        def request(self, method, url, **kwargs):
+            return Response()
+
+    atgne_search._client = lambda *args, **kwargs: Client()
+
+    from core.scanner import search_dork
+    results = search_dork(
+        "site:example.com", backend="duckduckgo", method="Atgne",
+        retries=0, fallback_backends=False,
+    )
+    assert results, "the Atgne path returned no results"
+    assert "ddgs" not in sys.modules, "ddgs loaded during -m Atgne"
+    print("GUARD-OK")
+""")
+
+
+def test_atgne_path_never_imports_ddgs():
+    """``-m Atgne`` must work with ddgs made unimportable."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    script = _GUARD_SCRIPT.replace("__DDG_HTML__", repr(DDG_HTML))
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(root) + os.pathsep + env.get("PYTHONPATH", "")
+
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(root),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert proc.returncode == 0, (
+        "the Atgne path must not import ddgs\n"
+        f"--- stdout ---\n{proc.stdout}\n--- stderr ---\n{proc.stderr}"
+    )
+    assert "GUARD-OK" in proc.stdout
+
+
+def test_core_scanner_defers_the_ddgs_import(monkeypatch):
+    """``core.scanner`` keeps ``DDGS`` unset until ``-m ddgs`` asks for it.
+
+    The "ddgs is never imported" claim itself is verified by
+    ``test_atgne_path_never_imports_ddgs`` in a fresh interpreter; here we
+    only pin the loader semantics — imported at most once, then cached.
+    """
+    import core.scanner as scanner
+
+    # An eager ``from ddgs import DDGS`` at module scope would have set this.
+    monkeypatch.setattr(scanner, "DDGS", None)
+    sentinel = object()
+    calls = []
+    monkeypatch.setattr(
+        scanner, "_import_ddgs",
+        lambda: (calls.append(1), sentinel)[1],
+    )
+
+    assert scanner._ddgs_class() is sentinel
+    assert scanner._ddgs_class() is sentinel
+    assert calls == [1], "_import_ddgs must be called at most once"
+    assert scanner.DDGS is sentinel, "the resolved class must be cached"
+
+
+def test_ddgs_missing_error_is_still_raised(monkeypatch):
+    """Without ddgs, -m ddgs fails fast with the documented hint."""
+    import core.scanner as scanner
+
+    monkeypatch.setattr(scanner, "DDGS", None)
+    monkeypatch.setattr(scanner, "_import_ddgs", lambda: None)
+
+    with pytest.raises((ProviderError, SearchError)) as excinfo:
+        search_dork(
+            "q", backend="bing", method="ddgs",
+            retries=0, fallback_backends=False,
+        )
+    assert "ddgs is not installed" in str(excinfo.value)
