@@ -5,7 +5,9 @@ All parsing tests use offline HTML fixtures; no network is required.
 
 import logging
 
-from core.atgne import plan_backends, validate_backend
+import pytest
+
+from core.atgne import plan_backends, search_engine, validate_backend
 from core.atgne.base import BaseEngine, normalize_url
 from core.atgne.engines import DuckDuckGoEngine, MojeekEngine, StartpageEngine
 from core.providers import ProviderError
@@ -415,3 +417,145 @@ def test_honoured_filters_produce_no_warning(caplog):
     assert "was ignored" not in caplog.text
     _method, _url, kwargs = mojeek_client.calls[-1]
     assert (kwargs.get("params") or {}).get("safe") == "1"
+
+
+# ── Pagination ─────────────────────────────────────────────────────────
+
+DDG_HTML_PAGE2 = """
+<html><body>
+  <div class="result results_links">
+    <div class="body">
+      <h2><a href="https://example.org/three">Example Three</a></h2>
+      <a class="result__snippet" href="https://example.org/three">Third snippet</a>
+    </div>
+  </div>
+</body></html>
+"""
+
+DDG_EMPTY = "<html><body></body></html>"
+
+
+@pytest.fixture(autouse=True)
+def _no_page_delay(monkeypatch):
+    """Paging tests must never sleep between pages."""
+    import core.atgne.search as atgne_search
+    monkeypatch.setattr(atgne_search, "PAGE_DELAY_SECONDS", 0)
+
+
+def _paged_client(monkeypatch, responses):
+    """Install a recording HttpClient factory for ``search_engine``."""
+    import core.atgne.search as atgne_search
+    client = _FakeClient([_FakeResponse(text) for text in responses])
+    monkeypatch.setattr(atgne_search, "_client", lambda *args, **kwargs: client)
+    return client
+
+
+def _sent_payload(kwargs):
+    """POST engines carry the payload in ``data``, GET engines in ``params``."""
+    return kwargs.get("data") or kwargs.get("params") or {}
+
+
+def test_pagination_collects_pages_until_results_are_exhausted(monkeypatch):
+    client = _paged_client(monkeypatch, [DDG_HTML, DDG_HTML_PAGE2, DDG_EMPTY])
+    results = search_engine("duckduckgo", "q", max_results=10)
+
+    assert [r["href"] for r in results] == [
+        "https://example.com/one?a=1",
+        "https://example.org/two",
+        "https://example.org/three",
+    ]
+    assert len(client.calls) == 3
+    # Page 2 asks DuckDuckGo for the next offset.
+    assert _sent_payload(client.calls[1][2]).get("s") == "10"
+
+
+def test_pagination_stops_when_the_endpoint_repeats_itself(monkeypatch):
+    # An engine that ignores `page` would otherwise burn MAX_PAGES requests.
+    client = _paged_client(monkeypatch, [DDG_HTML, DDG_HTML, DDG_EMPTY])
+    results = search_engine("duckduckgo", "q", max_results=10)
+
+    assert len(results) == 2      # deduped across pages
+    assert len(client.calls) == 2  # page 2 added nothing new → stop
+
+
+def test_pagination_stops_as_soon_as_max_results_is_reached(monkeypatch):
+    client = _paged_client(monkeypatch, [DDG_HTML, DDG_EMPTY])
+    results = search_engine("duckduckgo", "q", max_results=1)
+
+    assert len(results) == 1
+    assert len(client.calls) == 1
+
+
+def test_later_page_failure_keeps_the_results_already_collected(monkeypatch):
+    client = _paged_client(monkeypatch, [DDG_HTML, DDG_CHALLENGE])
+    results = search_engine("duckduckgo", "q", max_results=10)
+
+    assert len(results) == 2      # page 1 survived page 2's CAPTCHA
+    assert len(client.calls) == 2
+
+
+def test_first_page_failure_is_still_reported(monkeypatch):
+    _paged_client(monkeypatch, [DDG_CHALLENGE])
+    try:
+        search_engine("duckduckgo", "q", max_results=10)
+    except ProviderError as exc:
+        assert exc.kind == "blocked"
+    else:  # pragma: no cover
+        raise AssertionError("a failed first page must raise ProviderError")
+
+
+def test_engine_without_pagination_support_is_requested_once(monkeypatch):
+    import core.atgne.search as atgne_search
+
+    class Single(DuckDuckGoEngine):
+        name = "single"
+        supports_pagination = False
+
+    monkeypatch.setitem(atgne_search.ENGINE_CLASSES, "single", Single)
+    client = _paged_client(monkeypatch, [DDG_HTML, DDG_EMPTY])
+    results = search_engine("single", "q", max_results=10)
+
+    assert len(results) == 2
+    assert len(client.calls) == 1
+
+
+def test_starting_page_is_honoured(monkeypatch):
+    client = _paged_client(monkeypatch, [DDG_HTML_PAGE2, DDG_EMPTY])
+    results = search_engine("duckduckgo", "q", max_results=10, page=2)
+
+    assert [r["href"] for r in results] == ["https://example.org/three"]
+    assert _sent_payload(client.calls[0][2]).get("s") == "10"
+    assert len(client.calls) == 2
+
+
+def test_pagination_is_capped_at_max_pages(monkeypatch):
+    """An endpoint that always returns a brand-new URL must still terminate."""
+    import core.atgne.search as atgne_search
+
+    class _CountingClient:
+        def __init__(self):
+            self.calls = []
+
+        def request(self, method, url, **kwargs):
+            self.calls.append((method, url, kwargs))
+            return _FakeResponse(str(len(self.calls)))
+
+    class Endless(DuckDuckGoEngine):
+        name = "endless"
+
+        def extract_results(self, text):
+            number = int(text)
+            return [{
+                "title": f"R{number}",
+                "href": f"https://x.example/{number}",
+                "body": "b",
+            }]
+
+    monkeypatch.setitem(atgne_search.ENGINE_CLASSES, "endless", Endless)
+    client = _CountingClient()
+    monkeypatch.setattr(atgne_search, "_client", lambda *a, **k: client)
+
+    results = search_engine("endless", "q", max_results=1000)
+
+    assert len(client.calls) == atgne_search.MAX_PAGES
+    assert len(results) == atgne_search.MAX_PAGES

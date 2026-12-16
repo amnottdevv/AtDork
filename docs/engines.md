@@ -86,6 +86,20 @@ engines concurrently, merging duplicate URLs by engine agreement. Anti-bot
 challenge pages are reported as `blocked` (and the normal fallback chain is
 used) rather than treated as an empty result.
 
+### Automatic paging
+
+Atgne keeps requesting the next page until `--max-results` is met, an empty
+page appears, or the endpoint stops producing new URLs:
+
+- hard ceiling of **10 pages per engine**, **0.3 s** apart (`MAX_PAGES` /
+  `PAGE_DELAY_SECONDS` in `core/atgne/search.py`);
+- duplicate URLs across pages are dropped, so an engine that ignores the page
+  parameter terminates after page 2 instead of burning the whole budget;
+- a failure on **page 1** fails the query as usual, but a failure on a later
+  page **keeps the results already collected** — a CAPTCHA on page 3 does not
+  throw away two good pages;
+- an engine whose capability flag says `pagination: False` is requested once.
+
 ### Parameter support matrix (`-m Atgne`)
 
 The three endpoints do **not** implement the same filters:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, List, Optional, Tuple
 
@@ -20,6 +21,16 @@ ENGINE_CLASSES = {
     "mojeek": MojeekEngine,
     "startpage": StartpageEngine,
 }
+
+#: Hard ceiling on requests per engine for one query.  The loop normally
+#: stops much earlier (results reached, empty page, or a page that repeats
+#: itself); this only bounds the worst case.
+MAX_PAGES = 10
+
+#: Pause between pages of the same engine.  A browser clicks "next" with a
+#: human delay, and multi-page fan-out would otherwise burst the endpoint.
+#: Kept as a module constant so tests can zero it.
+PAGE_DELAY_SECONDS = 0.3
 
 _ERROR_PRIORITY = {
     "blocked": 0,
@@ -57,7 +68,14 @@ def _fetch(
     proxy: Optional[str],
     verify: object,
     user_agent: Optional[str],
+    page: int = 1,
 ) -> List[Dict[str, str]]:
+    """Run one engine, paging until ``max_results`` is met or pages dry up.
+
+    A failure on the *first* page is a real failure and propagates.  A failure
+    on a later page keeps what was already collected: five good results plus
+    a CAPTCHA on page three is a success, not a lost query.
+    """
     engine_cls = ENGINE_CLASSES.get(engine_name)
     if engine_cls is None:  # defensive: validation happens in scanner/CLI
         raise ProviderError(
@@ -68,15 +86,73 @@ def _fetch(
 
     engine = engine_cls()
     client = _client(timeout, proxy, verify, user_agent)
-    results = engine.search(
-        client,
-        query,
-        region=region,
-        safesearch=safesearch,
-        timelimit=timelimit,
+    limit = max(1, int(max_results))
+    start_page = max(1, int(page))
+
+    collected: List[Dict[str, str]] = []
+    seen: set = set()
+
+    # An endpoint that cannot paginate gets exactly one request, and an
+    # out-of-range start page still gets at least one (so `page` is honoured
+    # rather than silently dropped).
+    if engine.supports_pagination:
+        last_page = max(start_page, MAX_PAGES)
+    else:
+        last_page = start_page
+
+    for page_number in range(start_page, last_page + 1):
+        if page_number > start_page and PAGE_DELAY_SECONDS > 0:
+            time.sleep(PAGE_DELAY_SECONDS)
+
+        try:
+            batch = engine.search(
+                client,
+                query,
+                region=region,
+                safesearch=safesearch,
+                timelimit=timelimit,
+                page=page_number,
+            )
+        except ProviderError as exc:
+            if page_number == start_page:
+                raise
+            logger.debug(
+                "Atgne/%s: page %d failed [%s]; keeping %d results",
+                engine_name, page_number, exc.kind, len(collected),
+            )
+            break
+
+        fresh = 0
+        for result in batch:
+            href = result.get("href", "")
+            if not href or href in seen:
+                continue
+            seen.add(href)
+            collected.append(result)
+            fresh += 1
+            if len(collected) >= limit:
+                break
+
+        if len(collected) >= limit:
+            break
+        if not batch:
+            # Legitimate last page — no more results for this query.
+            break
+        if fresh == 0:
+            # The endpoint ignored the page parameter (or cycles the same
+            # results). Stop rather than burn MAX_PAGES requests.
+            logger.debug(
+                "Atgne/%s: page %d added no new URLs; stopping",
+                engine_name, page_number,
+            )
+            break
+
+    logger.debug(
+        "Atgne/%s returned %d results after %d page(s)",
+        engine_name, len(collected),
+        page_number - start_page + 1,
     )
-    logger.debug("Atgne/%s returned %d raw results", engine_name, len(results))
-    return results[: max(1, int(max_results))]
+    return collected[:limit]
 
 
 def search_engine(
@@ -91,8 +167,14 @@ def search_engine(
     proxy: Optional[str] = None,
     verify: object = True,
     user_agent: Optional[str] = None,
+    page: int = 1,
 ) -> List[Dict[str, str]]:
-    """Run one Atgne engine and return normalised results."""
+    """Run one Atgne engine and return normalised results.
+
+    Results are collected across pages until ``max_results`` is reached, an
+    empty page appears, or the endpoint stops producing new URLs.  ``page``
+    sets the starting page (1-based).
+    """
     name = (engine_name or "").strip().lower()
     if name not in ENGINE_CLASSES:
         raise ProviderError(
@@ -111,6 +193,7 @@ def search_engine(
         proxy=proxy,
         verify=verify,
         user_agent=user_agent,
+        page=page,
     )
 
 
