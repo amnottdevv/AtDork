@@ -11,13 +11,11 @@ implement (google, bing, brave, wikipedia, ...).
 
 from __future__ import annotations
 
-import logging
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from core.atgne.base import AVAILABLE_ENGINES, ProviderError
 from core.atgne.search import ENGINE_CLASSES, search_auto, search_engine
-
-logger = logging.getLogger(__name__)
+from lib.warnings import emit_warning
 
 METHODS = ("ddgs", "atgne")
 
@@ -149,6 +147,29 @@ def validate_backend(
     _validate_names(_split_backend(value) or ["auto"])
 
 
+def _warn_dropped_fallbacks(dropped: Sequence[str]) -> None:
+    """Report fallback backends Atgne cannot run.
+
+    ``search.fallback`` is shared with ``-m ddgs``, so a chain such as
+    ``[bing, mojeek]`` is perfectly valid there but only ``mojeek`` can be
+    executed natively.  Dropping ``bing`` without a word makes the fallback
+    chain look shorter than the user configured, so it is surfaced through
+    the shared ``[warnings]`` channel instead of ``logger.debug``.
+    """
+    names = sorted({str(name).strip().lower() for name in dropped
+                    if str(name).strip()})
+    if not names:
+        return
+    listed = ", ".join(repr(name) for name in names)
+    emit_warning(
+        f"Atgne: {listed} ignored in the fallback chain — not supported "
+        "by -m Atgne.",
+        hint="Run them with -m ddgs, or drop them from search.fallback.",
+        code="atgne-fallback-dropped",
+        once=True,
+    )
+
+
 def plan_backends(
     backend: str,
     fallback_backends: bool = True,
@@ -158,7 +179,8 @@ def plan_backends(
     """Build the Atgne attempt queue (mirrors ``resolve_backend_queue``).
 
     - ``auto`` runs the native fan-out itself; API providers from an explicit
-      fallback chain are appended, while ddgs-only scraping names are ignored.
+      fallback chain are appended, while ddgs-only scraping names are ignored
+      (and reported once through ``lib.warnings``).
     - A single supported engine can use the configured chain (or the three
       native engines) as fallback.
     - Comma lists and profiles are used as-is after validation.
@@ -179,6 +201,7 @@ def plan_backends(
     normalized = value.lower()
     if normalized in ("auto", "all"):
         queue = ["auto"]
+        dropped: List[str] = []
         if fallback_backends and chain:
             for name in chain:
                 candidate = str(name).strip().lower()
@@ -189,6 +212,9 @@ def plan_backends(
                     continue
                 if is_supported_backend(candidate):
                     queue.append(candidate)
+                else:
+                    dropped.append(candidate)
+        _warn_dropped_fallbacks(dropped)
         return list(dict.fromkeys(queue))
 
     if not fallback_backends:
@@ -199,11 +225,13 @@ def plan_backends(
         return list(dict.fromkeys(user_backends))
 
     configured = []
+    dropped = []
     for name in (chain or AVAILABLE_ENGINES):
         candidate = str(name).strip().lower()
         if candidate and is_supported_backend(candidate):
             configured.append(candidate)
         elif candidate:
-            logger.debug("Atgne: ignoring unsupported fallback backend %r", candidate)
+            dropped.append(candidate)
+    _warn_dropped_fallbacks(dropped)
 
     return list(dict.fromkeys(user_backends + configured))

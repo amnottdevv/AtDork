@@ -199,6 +199,85 @@ def test_plan_backends_single_engine_falls_back_to_native_engines():
     ]
 
 
+# ── Dropped fallback backends are reported ──────────────────────────────
+#
+# `search.fallback` is shared with -m ddgs, so a chain can legitimately name
+# engines Atgne does not implement. They must not vanish without a word.
+
+def test_dropped_fallback_backend_is_reported(caplog):
+    with caplog.at_level(logging.WARNING, logger="lib.warnings"):
+        queue = plan_backends("auto", True, ["bing", "mojeek"], {})
+
+    # mojeek is native — auto already covers it, so it is not re-queued.
+    assert queue == ["auto"]
+    assert "'bing'" in caplog.text
+    assert "not supported by -m Atgne" in caplog.text
+    assert "-m ddgs" in caplog.text             # actionable hint
+    # mojeek was not dropped, so it must not be named as ignored.
+    assert "'mojeek'" not in caplog.text
+
+
+def test_configured_api_provider_survives_the_fallback_chain(caplog, monkeypatch):
+    """An API provider in search.fallback is kept — only scrapers are dropped."""
+    import core.providers as providers
+    monkeypatch.setattr(providers, "configured_engines", lambda: {"serper": {}})
+
+    with caplog.at_level(logging.WARNING, logger="lib.warnings"):
+        queue = plan_backends("auto", True, ["bing", "serper"], {})
+
+    assert queue == ["auto", "serper"]
+    assert "'bing'" in caplog.text
+    assert "'serper'" not in caplog.text
+
+
+def test_dropped_fallback_backend_is_reported_for_single_engine(caplog):
+    with caplog.at_level(logging.WARNING, logger="lib.warnings"):
+        queue = plan_backends("duckduckgo", True, ["wikipedia"], {})
+
+    # wikipedia cannot run natively, so the queue stops at the requested
+    # engine — but the user is told why it is not there.
+    assert queue == ["duckduckgo"]
+    assert "'wikipedia'" in caplog.text
+    assert "not supported by -m Atgne" in caplog.text
+
+
+def test_dropped_fallback_warning_is_deduplicated(caplog):
+    with caplog.at_level(logging.WARNING, logger="lib.warnings"):
+        plan_backends("auto", True, ["bing"], {})
+        plan_backends("auto", True, ["bing"], {})
+        plan_backends("auto", True, ["bing"], {})
+
+    # once=True: three identical requests, one printed warning.
+    assert caplog.text.count("'bing' ignored") == 1
+
+
+def test_supported_fallback_chain_produces_no_warning(caplog):
+    with caplog.at_level(logging.WARNING, logger="lib.warnings"):
+        queue = plan_backends("auto", True, ["mojeek", "startpage"], {})
+
+    assert queue == ["auto"]
+    assert "ignored in the fallback chain" not in caplog.text
+
+
+def test_default_chain_without_config_produces_no_warning(caplog):
+    """No search.fallback configured → nothing was dropped → no warning."""
+    with caplog.at_level(logging.WARNING, logger="lib.warnings"):
+        plan_backends("auto", True, None, {})
+        plan_backends("mojeek", True, None, {})
+
+    assert "ignored in the fallback chain" not in caplog.text
+
+
+def test_fallback_warning_dedupes_and_reports_all_names(caplog):
+    """One warning, listing every dropped engine at once."""
+    with caplog.at_level(logging.WARNING, logger="lib.warnings"):
+        plan_backends("auto", True, ["bing", "wikipedia", "yandex"], {})
+
+    assert caplog.text.count("ignored in the fallback chain") == 1
+    for name in ("bing", "wikipedia", "yandex"):
+        assert f"'{name}'" in caplog.text
+
+
 def test_auto_merges_duplicate_urls_and_ranks_by_engine_agreement(monkeypatch):
     import core.atgne.search as atgne_search
 

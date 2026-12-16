@@ -81,6 +81,19 @@ Error: backend 'bing' is not supported by -m Atgne
 Try -m ddgs — 'bing' is delegated to ddgs.
 ```
 
+`search.fallback` is shared with `-m ddgs`, so it may legitimately name
+engines Atgne does not implement. Those are skipped rather than failing the
+run — but never silently: the first time it happens you get
+
+```text
+[warnings] Atgne: 'bing' ignored in the fallback chain — not supported by
+-m Atgne. Run them with -m ddgs, or drop them from search.fallback.
+```
+
+API providers configured under `engines:` (serper/serpapi/brave) stay in the
+chain; only ddgs-only scraping names are dropped. With no `search.fallback`
+configured nothing is dropped, so there is nothing to warn about.
+
 `-m Atgne` is case-insensitive, and `auto` fans out over all three native
 engines concurrently, merging duplicate URLs by engine agreement. Anti-bot
 challenge pages are reported as `blocked` (and the normal fallback chain is
