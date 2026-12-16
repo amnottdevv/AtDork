@@ -34,6 +34,9 @@ class DuckDuckGoEngine(BaseEngine):
         "challenge-form",
         "please complete the following challenge",
     )
+    #: The HTML endpoint exposes no safe-search field; safe search on DDG is
+    #: account/cookie driven, so --safesearch cannot be applied here.
+    supports_safesearch = False
 
     def build_payload(
         self,
@@ -72,6 +75,9 @@ class MojeekEngine(BaseEngine):
         "page_specific/altcha.js",
         "<title>captcha</title>",
     )
+    #: Mojeek's GET payload has no date/time filter — region arrives through
+    #: the ``arc``/``lb`` cookies set in prepare(), which is honoured.
+    supports_timelimit = False
 
     def prepare(self, client: HttpClient, region: str = "us-en") -> None:
         country, lang = region_parts(region)

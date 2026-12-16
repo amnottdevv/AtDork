@@ -16,7 +16,7 @@ import html as html_lib
 import logging
 import re
 import unicodedata
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 from urllib.parse import parse_qs, unquote, urljoin, urlparse
 
 import primp
@@ -25,12 +25,18 @@ from lxml.etree import ParserError
 
 from core.providers.base import ProviderError, split_region
 from lib.redactor import redact_secrets
+from lib.warnings import emit_warning
 
 logger = logging.getLogger(__name__)
 
 #: Scraping engines implemented by Atgne.  Keep this tuple ordered: ``auto``
 #: fans out in this order, then merges by how many engines found a URL.
 AVAILABLE_ENGINES = ("duckduckgo", "mojeek", "startpage")
+
+#: Request defaults.  They anchor the capability matrix: an option that still
+#: equals its default was never asked for, so it must not produce a warning.
+DEFAULT_REGION = "us-en"
+DEFAULT_SAFESEARCH = "moderate"
 
 _TAG_RE = re.compile(r"<.*?>")
 
@@ -212,6 +218,16 @@ class BaseEngine:
     #: Lower-case fragments that mean the engine served an anti-bot page.
     challenge_markers: tuple = ()
 
+    #: Capabilities the endpoint actually honours.  Declaring anything False
+    #: means the request still carries the value (harmless — the engine just
+    #: does not read it) but AtDork warns instead of pretending the filter
+    #: was applied.  DuckDuckGo has no safe-search parameter and Mojeek has
+    #: no date filter, so those two are the real differences today.
+    supports_region: bool = True
+    supports_safesearch: bool = True
+    supports_timelimit: bool = True
+    supports_pagination: bool = True
+
     @staticmethod
     def _parser() -> Any:
         # lxml parsers are stateful and not safe to share across threads.
@@ -223,7 +239,54 @@ class BaseEngine:
             no_network=True,
         )
 
-    def prepare(self, client: HttpClient, region: str = "us-en") -> None:
+    def capabilities(self) -> Dict[str, bool]:
+        """Map of the request options this endpoint honours."""
+        return {
+            "region": self.supports_region,
+            "safesearch": self.supports_safesearch,
+            "timelimit": self.supports_timelimit,
+            "pagination": self.supports_pagination,
+        }
+
+    def dropped_options(
+        self,
+        *,
+        region: str = DEFAULT_REGION,
+        safesearch: str = DEFAULT_SAFESEARCH,
+        timelimit: Optional[str] = None,
+        page: int = 1,
+    ) -> List[str]:
+        """Options the caller asked for that this endpoint cannot apply.
+
+        An option that still equals its default was never requested, so it is
+        never reported — ``--safesearch moderate`` on DuckDuckGo is not a
+        complaint, ``--safesearch on`` is.
+        """
+        dropped: List[str] = []
+        if not self.supports_region and region and region != DEFAULT_REGION:
+            dropped.append(f"region={region!r}")
+        if (not self.supports_safesearch and safesearch
+                and safesearch != DEFAULT_SAFESEARCH):
+            dropped.append(f"safesearch={safesearch!r}")
+        if not self.supports_timelimit and timelimit:
+            dropped.append(f"timelimit={timelimit!r}")
+        if not self.supports_pagination and page > 1:
+            dropped.append(f"page={page}")
+        return dropped
+
+    def warn_dropped_options(self, dropped: Sequence[str]) -> None:
+        """Surface ignored filters through the shared ``[warnings]`` channel."""
+        for option in dropped:
+            name = option.split("=", 1)[0]
+            emit_warning(
+                f"Atgne/{self.name}: {option} is not supported by this engine "
+                "and was ignored — results are not filtered by it.",
+                hint="Pick a backend that supports it, or use -m ddgs.",
+                code=f"atgne-{self.name}-{name}",
+                once=True,
+            )
+
+    def prepare(self, client: HttpClient, region: str = DEFAULT_REGION) -> None:
         """Engine-specific cookie/header setup before the first request."""
 
     def build_payload(
@@ -244,11 +307,21 @@ class BaseEngine:
         client: HttpClient,
         query: str,
         *,
-        region: str = "us-en",
-        safesearch: str = "moderate",
+        region: str = DEFAULT_REGION,
+        safesearch: str = DEFAULT_SAFESEARCH,
         timelimit: Optional[str] = None,
         page: int = 1,
     ) -> List[Dict[str, str]]:
+        # Tell the user when a filter cannot be honoured *before* the request
+        # goes out, so a silently-ignored --timelimit/--safesearch never looks
+        # like it was applied.
+        dropped = self.dropped_options(
+            region=region, safesearch=safesearch,
+            timelimit=timelimit, page=page,
+        )
+        if dropped:
+            self.warn_dropped_options(dropped)
+
         # prepare() may fetch a one-time token (Startpage) or set region
         # cookies (Mojeek), so it must run before build_payload().
         self.prepare(client, region)

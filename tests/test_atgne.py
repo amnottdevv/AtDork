@@ -3,11 +3,14 @@
 All parsing tests use offline HTML fixtures; no network is required.
 """
 
+import logging
+
 from core.atgne import plan_backends, validate_backend
-from core.atgne.base import normalize_url
+from core.atgne.base import BaseEngine, normalize_url
 from core.atgne.engines import DuckDuckGoEngine, MojeekEngine, StartpageEngine
 from core.providers import ProviderError
 from core.scanner import ProviderConfigError, search_dork
+from lib.warnings import reset_warnings
 
 
 _DDG_REDIRECT = (
@@ -256,3 +259,159 @@ def test_scanner_dispatches_atgne_engine(monkeypatch):
     )
     assert results[0]["href"] == "https://example.com"
     assert captured["name"] == "duckduckgo"
+
+
+# ── Warning state ──────────────────────────────────────────────────────
+
+def setup_function():
+    """Every test starts with a clean [warnings] de-duplication state."""
+    reset_warnings()
+
+
+# ── Dork operators ─────────────────────────────────────────────────────
+#
+# AtDork's whole purpose is structured dorks, so the operators must reach the
+# wire byte-for-byte: no escaping, no case folding, no silent rewriting.
+
+DORKS = (
+    "site:example.com",
+    "filetype:pdf",
+    "inurl:login",
+    'intitle:"confidential report"',
+    "site:example.com filetype:pdf inurl:login intitle:test -admin",
+)
+
+ENGINE_CLASSES = (DuckDuckGoEngine, MojeekEngine, StartpageEngine)
+
+
+def _query_field(engine):
+    """DuckDuckGo and Mojeek post ``q``; Startpage posts ``query``."""
+    return "query" if isinstance(engine, StartpageEngine) else "q"
+
+
+def test_dork_operators_survive_payload_construction():
+    for engine_cls in ENGINE_CLASSES:
+        engine = engine_cls()
+        field = _query_field(engine)
+        for dork in DORKS:
+            payload = engine.build_payload(dork)
+            assert payload[field] == dork, (
+                f"{engine.name}: {dork!r} mutated to {payload[field]!r}"
+            )
+
+
+def test_dork_operators_reach_the_wire_intact():
+    # (engine, responses) — Startpage fetches its `sc` token first.
+    pages = (
+        (DuckDuckGoEngine, (DDG_HTML,)),
+        (MojeekEngine, (MOJEEK_HTML,)),
+        (StartpageEngine, (
+            '<form id="search"><input name="sc" value="token-123"></form>',
+            STARTPAGE_HTML,
+        )),
+    )
+    dork = "site:example.com filetype:pdf inurl:login intitle:test -admin"
+    for engine_cls, responses in pages:
+        engine = engine_cls()
+        client = _FakeClient([_FakeResponse(text) for text in responses])
+        engine.search(client, dork)
+        _method, _url, kwargs = client.calls[-1]
+        params = kwargs.get("data") or kwargs.get("params") or {}
+        assert params[_query_field(engine)] == dork, engine.name
+
+
+def test_dork_query_is_untouched_by_post_process():
+    # Startpage rewrites hrefs; the query itself must not be rewritten.
+    engine = StartpageEngine()
+    payload = engine.build_payload("site:example.com inurl:login")
+    assert payload["query"] == "site:example.com inurl:login"
+    results = engine.extract_results(STARTPAGE_HTML)
+    assert results[0]["href"] == "https://startpage.example/one"
+
+
+# ── Capability matrix ──────────────────────────────────────────────────
+
+def test_capability_matrix_matches_real_engine_support():
+    ddg = DuckDuckGoEngine()
+    mojeek = MojeekEngine()
+    startpage = StartpageEngine()
+
+    assert ddg.capabilities() == {
+        "region": True,
+        "safesearch": False,   # HTML endpoint has no safe-search field
+        "timelimit": True,
+        "pagination": True,
+    }
+    assert mojeek.capabilities() == {
+        "region": True,        # applied through arc/lb cookies
+        "safesearch": True,
+        "timelimit": False,    # GET payload has no date filter
+        "pagination": True,
+    }
+    # Startpage honours every option.
+    assert all(startpage.capabilities().values())
+
+
+def test_options_at_their_default_are_never_reported():
+    assert DuckDuckGoEngine().dropped_options() == []
+    assert MojeekEngine().dropped_options(safesearch="on") == []
+    assert StartpageEngine().dropped_options(timelimit="d") == []
+
+
+def test_dropped_options_covers_region_and_pagination():
+    class Limited(BaseEngine):
+        name = "limited"
+        supports_region = False
+        supports_pagination = False
+
+    engine = Limited()
+    assert engine.dropped_options() == []
+    assert engine.dropped_options(region="de-de", page=3) == [
+        "region='de-de'", "page=3",
+    ]
+
+
+def test_mojeek_timelimit_is_warned_and_not_silently_applied(caplog):
+    with caplog.at_level(logging.WARNING, logger="lib.warnings"):
+        # One response per call: the second call proves the warning is
+        # de-duplicated rather than merely absent because the test stopped.
+        client = _FakeClient([
+            _FakeResponse(MOJEEK_HTML), _FakeResponse(MOJEEK_HTML),
+        ])
+        MojeekEngine().search(client, "q", timelimit="d")
+        MojeekEngine().search(client, "q", timelimit="d")
+
+    assert caplog.text.count("timelimit='d'") == 1
+    assert "Atgne/mojeek" in caplog.text
+    assert "was ignored" in caplog.text
+    # ...and Mojeek really sends no date field.
+    _method, _url, kwargs = client.calls[-1]
+    params = kwargs.get("params") or kwargs.get("data") or {}
+    assert not any(key in params for key in ("df", "with_date", "date"))
+
+
+def test_duckduckgo_safesearch_is_warned_and_not_silently_applied(caplog):
+    with caplog.at_level(logging.WARNING, logger="lib.warnings"):
+        client = _FakeClient([_FakeResponse(DDG_HTML)])
+        DuckDuckGoEngine().search(client, "q", safesearch="on")
+
+    assert "Atgne/duckduckgo" in caplog.text
+    assert "safesearch='on'" in caplog.text
+    _method, _url, kwargs = client.calls[-1]
+    assert "safe" not in (kwargs.get("data") or {})
+
+
+def test_honoured_filters_produce_no_warning(caplog):
+    home = '<form id="search"><input name="sc" value="token-123"></form>'
+    with caplog.at_level(logging.WARNING, logger="lib.warnings"):
+        client = _FakeClient([_FakeResponse(home), _FakeResponse(STARTPAGE_HTML)])
+        StartpageEngine().search(
+            client, "q", timelimit="d", safesearch="on", region="de-de",
+        )
+        # Mojeek really does honour safe search — no complaint either.
+        mojeek_client = _FakeClient([_FakeResponse(MOJEEK_HTML)])
+        MojeekEngine().search(mojeek_client, "q", safesearch="on")
+
+    assert "was ignored" not in caplog.text
+    _method, _url, kwargs = mojeek_client.calls[-1]
+    assert (kwargs.get("params") or {}).get("safe") == "1"

@@ -86,6 +86,34 @@ engines concurrently, merging duplicate URLs by engine agreement. Anti-bot
 challenge pages are reported as `blocked` (and the normal fallback chain is
 used) rather than treated as an empty result.
 
+### Parameter support matrix (`-m Atgne`)
+
+The three endpoints do **not** implement the same filters:
+
+| Parameter | `duckduckgo` | `mojeek` | `startpage` |
+|-----------|--------------|----------|-------------|
+| `region` (`us-en`) | ✅ `l=` | ✅ `arc`/`lb` cookies | ✅ `qsr=` |
+| `safesearch` | ⚪ ignored | ✅ `safe=1` | ✅ `qadf=` |
+| `timelimit` (`d`/`w`/`m`/`y`) | ✅ `df=` | ⚪ ignored | ✅ `with_date=` |
+| pagination (`page`) | ✅ `s=` | ✅ `s=` | ✅ `page=` |
+
+When you ask for an option the engine cannot apply, AtDork still sends the
+value (harmless) but prints a `[warnings]` notice instead of pretending the
+filter worked:
+
+```text
+[warnings] Atgne/mojeek: timelimit='d' is not supported by this engine and
+was ignored — results are not filtered by it. Pick a backend that supports
+it, or use -m ddgs.
+```
+
+Options left at their default never warn: `--safesearch moderate` on
+DuckDuckGo is quiet, `--safesearch on` is not. The matrix is declared as one
+flag per engine in `BaseEngine.supports_*` (`core/atgne/base.py`), so adding
+an engine means declaring its capabilities there — and the dork operators
+(`site:`, `filetype:`, `inurl:`, `intitle:`) are covered by tests that assert
+they reach each endpoint byte-for-byte.
+
 > **Dependencies:** `primp` and `lxml` are now direct dependencies. Atgne still
 > scrapes the upstream engines — it is not a self-hosted index. Expect the same
 > IP-based blocking as any scraper; use `--proxy` or a residential egress when
