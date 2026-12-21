@@ -1,0 +1,20 @@
+{
+  "error": null,
+  "results": [
+    {
+      "body": "Mojeek snippet one Additional detail line",
+      "href": "https://example.com/one",
+      "title": "Example One"
+    },
+    {
+      "body": "Second snippet",
+      "href": "https://example.org/two",
+      "title": "Example Two"
+    },
+    {
+      "body": "",
+      "href": "https://example.net/three",
+      "title": "Example Three"
+    }
+  ]
+}

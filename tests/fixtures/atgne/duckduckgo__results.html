@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en" class="no-js">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>site:example.com filetype:pdf at DuckDuckGo</title>
+  <link rel="stylesheet" href="/s.css" />
+</head>
+<body class="body--serp js">
+<div id="header" class="header">
+  <a class="header__logo" href="/" aria-label="DuckDuckGo">DuckDuckGo</a>
+  <form id="searchform" action="/html/" method="post" role="search">
+    <input type="text" name="q" value="site:example.com filetype:pdf" />
+    <input type="submit" value="Go" />
+  </form>
+</div>
+
+<div id="ads-home" class="ads--left"></div>
+
+<div id="links" class="results">
+  <!-- Sponsored: href points at /y.js and must be dropped. -->
+  <div class="result results_links sponsored">
+    <div class="links_main links_deep result__body">
+      <h2 class="result__title">
+        <a rel="nofollow" class="result__a"
+           href="https://duckduckgo.com/y.js?ad_domain=EDW&amp;ad_type=text&amp;q=sponsored">
+          Sponsored &amp; promoted
+        </a>
+      </h2>
+      <a class="result__snippet" href="https://duckduckgo.com/y.js?ad_domain=EDW">Click here to learn more</a>
+    </div>
+  </div>
+
+  <!-- Organic 1: redirect wrapper, nested tags, HTML entities. -->
+  <div class="result results_links results_links_deep web-result">
+    <div class="links_main links_deep result__body">
+      <h2 class="result__title">
+        <a rel="nofollow" class="result__a"
+           href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fone%3Fa%3D1%26b%3D2&amp;rut=abcdef">
+          Example <b>One</b> &amp; friends
+        </a>
+      </h2>
+      <a class="result__snippet"
+         href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fone">
+        First    snippet with &#39;quotes&#39; and &amp; ampersands
+      </a>
+      <span class="result__url">https://example.com/one?a=1&amp;b=2</span>
+    </div>
+  </div>
+
+  <!-- Organic 2: plain absolute URL. -->
+  <div class="result results_links web-result">
+    <div class="links_main links_deep result__body">
+      <h2 class="result__title">
+        <a rel="nofollow" class="result__a" href="https://example.org/two">
+          Example Two
+        </a>
+      </h2>
+      <a class="result__snippet" href="https://example.org/two">Second snippet</a>
+    </div>
+  </div>
+
+  <!-- Noise: class contains "body" but carries no result link, so the
+       parser must skip it instead of emitting an empty result. -->
+  <div class="layout-body">
+    <p>Related searches and page furniture that must not become a result.</p>
+  </div>
+</div>
+
+<div id="footer" class="footer">
+  <ul class="footer-links">
+    <li><a href="/about">About</a></li>
+    <li><a href="/privacy">Privacy</a></li>
+  </ul>
+</div>
+</body>
+</html>

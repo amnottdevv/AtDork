@@ -1,0 +1,15 @@
+{
+  "error": null,
+  "results": [
+    {
+      "body": "Startpage snippet one",
+      "href": "https://example.com/one",
+      "title": "Example One"
+    },
+    {
+      "body": "Second snippet",
+      "href": "https://example.org/two?a=1&b=2",
+      "title": "Example Two"
+    }
+  ]
+}

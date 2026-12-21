@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>site:example.com - Mojeek</title>
+</head>
+<body>
+<div id="header">
+  <a href="/" class="logo">Mojeek</a>
+  <form action="/search" method="get" role="search">
+    <input type="text" name="q" value="site:example.com" />
+    <input type="submit" value="Search" />
+  </form>
+</div>
+
+<div id="results">
+  <!-- Noise: no "results" class, must be ignored entirely. -->
+  <ul class="quick-links">
+    <li><h2><a href="https://noise.example/ignored">Ignored heading link</a></h2></li>
+  </ul>
+
+  <div class="results-note">3 results</div>
+
+  <ul class="results-standard results">
+    <li>
+      <h2><a href="https://example.com/one" title="Example One">Example <em>One</em></a></h2>
+      <p class="s">Mojeek snippet one</p>
+      <p class="s">Additional detail line</p>
+      <span class="url">example.com/one</span>
+    </li>
+    <li>
+      <h2><a href="https://example.org/two">Example Two</a></h2>
+      <p class="s">Second snippet</p>
+    </li>
+    <!-- No snippet paragraph: body must be an empty string, not an error. -->
+    <li>
+      <h2><a href="https://example.net/three">Example Three</a></h2>
+    </li>
+  </ul>
+</div>
+
+<div id="footer">
+  <ul class="footer-links">
+    <li><a href="/about">About</a></li>
+  </ul>
+</div>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "error": null,
+  "results": [
+    {
+      "body": "First snippet with 'quotes' and & ampersands",
+      "href": "https://example.com/one?a=1&b=2",
+      "title": "Example One & friends"
+    },
+    {
+      "body": "Second snippet",
+      "href": "https://example.org/two",
+      "title": "Example Two"
+    }
+  ]
+}
