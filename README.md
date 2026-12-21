@@ -765,6 +765,7 @@ If you find this tool useful, consider leaving a ⭐ on GitHub!
 
 
 
+
 ## Code Quality Metrics
 
 ![Complexity](https://img.shields.io/badge/complexity-6.17-brightgreen)
@@ -779,4 +780,4 @@ If you find this tool useful, consider leaving a ⭐ on GitHub!
 | Test Coverage | 71.6% | ⚠️ Fair |
 | Pylint Score | 9.12/100 | ✅ Good |
 
-*Analysis: atdork.py, core/, lib/ • Last updated: 2026-12-21 10:46:53 UTC*
+*Analysis: atdork.py, core/, lib/ • Last updated: 2026-12-21 10:55:48 UTC*
