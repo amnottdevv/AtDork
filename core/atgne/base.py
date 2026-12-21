@@ -188,17 +188,31 @@ class HttpClient:
 
         status = int(response.status_code)
         if status in (401, 403):
-            raise ProviderError("blocked", f"Atgne: HTTP {status} (blocked)")
+            raise ProviderError(
+                "blocked", f"Atgne: HTTP {status} (blocked)",
+                http_status=status,
+            )
         if status == 202:
             # DuckDuckGo returns 202 for its anti-bot challenge page.
-            raise ProviderError("blocked", "Atgne: HTTP 202 (anti-bot challenge)")
+            raise ProviderError(
+                "blocked", "Atgne: HTTP 202 (anti-bot challenge)",
+                http_status=status,
+            )
         if status == 429:
-            raise ProviderError("rate_limit", "Atgne: HTTP 429 (rate limited)")
+            raise ProviderError(
+                "rate_limit", "Atgne: HTTP 429 (rate limited)",
+                http_status=status,
+            )
         if status >= 500:
-            raise ProviderError("network", f"Atgne: HTTP {status} (upstream error)")
+            raise ProviderError(
+                "network", f"Atgne: HTTP {status} (upstream error)",
+                http_status=status,
+            )
         if status >= 400:
             body = redact_secrets((response.text or "")[:200])
-            raise ProviderError("api", f"Atgne: HTTP {status}: {body}")
+            raise ProviderError(
+                "api", f"Atgne: HTTP {status}: {body}", http_status=status,
+            )
         return response
 
 

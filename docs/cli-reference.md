@@ -249,6 +249,64 @@ implicitly when any `--<plugin>-*` argument is present.
 
 ---
 
+## Engine Subcommands
+
+Health of the native Atgne endpoints. `status` sends **one** short query per
+engine — no paging, no retries, no fallback chain — and records how each one
+answered. Full guide: [Engines & Providers](engines.md#engine-health).
+
+| Subcommand | Description |
+| :--- | :--- |
+| `atdork engines status` | Probe every native engine, print the report, save it. |
+| `atdork engines status --offline` | Show the last saved report; sends no request. |
+| `atdork engines capabilities` | Print the parameter support matrix (offline). |
+
+| Option | Description |
+| :--- | :--- |
+| `-e`, `--engine NAME` | Probe one engine (repeatable): `duckduckgo`, `mojeek`, `startpage`. |
+| `--query Q` | Probe query (default `test` — every engine answers it). |
+| `--timeout N` | Per-request timeout in seconds (default `10`). |
+| `--proxy URL` | Route the probe through a proxy. |
+| `--offline` | Read the saved report instead of probing. |
+| `--json` | Emit the report as JSON (nothing else is written to stdout). |
+| `--no-save` | Do not write the state file. |
+
+```bash
+atdork engines status                      # probe all three, save the report
+atdork engines status -e mojeek --timeout 5
+atdork engines status --proxy socks5://127.0.0.1:9050
+atdork engines status --offline            # what did the last probe say?
+atdork engines status --json | jq '.records[] | {engine, status}'
+atdork engines capabilities                # which flags each engine honours
+```
+
+Each row carries `status`, `latency_ms`, `http_status`, `results` and
+`error`. Statuses:
+
+| Status | Meaning |
+| :--- | :--- |
+| `ok` | Responded and returned results. |
+| `empty` | Reachable and parseable, but no results for a query that should have them. |
+| `blocked` | Anti-bot challenge (HTTP 401/403/202 or a challenge marker in the page). |
+| `rate_limit` | HTTP 429 or a provider quota. |
+| `network` | Timeout, connection failure, or HTTP 5xx. |
+| `parse` | Response was not valid HTML. |
+| `http_error` | Any other 4xx/5xx. |
+| `error` | Unexpected failure (the message says which). |
+| `unsupported` | Not a native Atgne engine. |
+
+**Exit code:** `0` when every probed engine is usable, `1` when any is in one
+of the unhealthy states (`blocked`, `rate_limit`, `network`, `parse`,
+`http_error`, `error`) — so it drops straight into a cron health check.
+`empty` is reported but does not fail the run.
+
+The report is stored at `<env>/state/engines/engines.json` (or
+`~/.atdork/state/engines/engines.json` without an environment) and also
+holds the capability matrix, so `--offline` can show both without touching
+the network.
+
+---
+
 ## Detailed Flag Descriptions
 
 ### Query & Results

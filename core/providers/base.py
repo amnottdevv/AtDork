@@ -33,12 +33,21 @@ from lib.redactor import mask_secret, redact_secrets
 
 
 class ProviderError(Exception):
-    """Provider failure with a machine-readable `kind` (see module docstring)."""
+    """Provider failure with a machine-readable `kind` (see module docstring).
 
-    def __init__(self, kind: str, message: str):
+    ``http_status`` is optional and filled in by transports that fail on the
+    status code itself (Atgne's ``HttpClient`` raises on 401/403/202/429/5xx),
+    so callers that only see the exception — ``atdork engines status`` in
+    particular — can still report *which* HTTP status was refused instead of
+    guessing from the message text.
+    """
+
+    def __init__(self, kind: str, message: str,
+                 http_status: Optional[int] = None):
         super().__init__(message)
         self.kind = kind
         self.message = message
+        self.http_status = http_status
 
 
 def split_region(region: Optional[str]) -> Tuple[str, str]:

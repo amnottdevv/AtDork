@@ -2757,6 +2757,225 @@ def plugins_cli(argv: List[str], workspace=None) -> int:
     return 2
 
 
+# ── Engine health (atdork engines status|capabilities) ─────────────────────
+
+#: Status → Rich style used in the status table.
+_ENGINE_STATUS_STYLE = {
+    "ok": "green",
+    "empty": "yellow",
+    "blocked": "red",
+    "rate_limit": "red",
+    "network": "red",
+    "parse": "red",
+    "http_error": "red",
+    "error": "red",
+    "unsupported": "dim",
+    "unknown": "dim",
+}
+
+
+def _render_engine_report(report: Dict[str, Any]) -> None:
+    """Print a probe report as a Rich table plus a one-line summary."""
+    from core.atgne.status import state_path, summarize
+
+    records = report.get("records", [])
+    table = Table(
+        title=f"Atgne engines — probed {report.get('updated_at', '?')}",
+        title_style="bold cyan",
+        show_lines=False,
+    )
+    table.add_column("Engine", style="cyan", no_wrap=True)
+    table.add_column("Status", no_wrap=True)
+    table.add_column("Latency", justify="right", style="yellow", width=10)
+    table.add_column("HTTP", justify="right", width=6)
+    table.add_column("Results", justify="right", style="green", width=8)
+    table.add_column("Detail")
+
+    for record in records:
+        status = str(record.get("status", "unknown"))
+        latency = record.get("latency_ms")
+        http_status = record.get("http_status")
+        table.add_row(
+            str(record.get("engine", "?")),
+            f"[{_ENGINE_STATUS_STYLE.get(status, 'white')}]{status}[/]",
+            "-" if latency is None else f"{latency:.0f} ms",
+            "-" if http_status is None else str(http_status),
+            str(record.get("results", 0)),
+            str(record.get("error") or ""),
+        )
+    console.print(table)
+
+    counts = summarize(report)
+    healthy = counts.get("ok", 0)
+    summary = ", ".join(f"{v} {k}" for k, v in sorted(counts.items()))
+    console.print(f"[dim]Query {report.get('query', '?')!r} — {summary}[/dim]")
+    console.print(f"[dim]State: {_pretty_path(state_path())}[/dim]")
+    if healthy == len(records) and records:
+        console.print("[green]All probed engines responded.[/green]")
+
+
+def engines_cli(argv: List[str], workspace=None) -> int:
+    """`atdork engines status|capabilities` — probe the native endpoints."""
+    from core.atgne import AVAILABLE_ENGINES
+    from core.atgne.status import (
+        DEFAULT_QUERY,
+        UNHEALTHY,
+        build_report,
+        load_status,
+        probe_all,
+        save_status,
+    )
+    from core.providers import ProviderError
+
+    parser = argparse.ArgumentParser(
+        prog="atdork engines",
+        description="Health of the native Atgne endpoints. 'status' sends one "
+                    "short query per engine and records latency, HTTP status "
+                    "and whether an anti-bot challenge was served.",
+    )
+    sub = parser.add_subparsers(dest="command")
+
+    p_status = sub.add_parser(
+        "status", help="Probe each engine and save the result."
+    )
+    p_status.add_argument(
+        "-e", "--engine", action="append", default=[], dest="engines",
+        metavar="NAME", help=f"Probe one engine (repeatable): "
+                             f"{', '.join(AVAILABLE_ENGINES)}.",
+    )
+    p_status.add_argument("--query", default=DEFAULT_QUERY, metavar="Q",
+                          help=f"Probe query (default: {DEFAULT_QUERY!r}).")
+    p_status.add_argument("--timeout", type=int, default=10,
+                          help="Per-request timeout in seconds (default 10).")
+    p_status.add_argument("--proxy", default=None, metavar="URL",
+                          help="Route the probe through this proxy.")
+    p_status.add_argument("--offline", action="store_true",
+                          help="Show the last saved report; send no request.")
+    p_status.add_argument("--json", action="store_true", dest="as_json",
+                          help="Print the report as JSON instead of a table.")
+    p_status.add_argument("--no-save", action="store_true",
+                          help="Do not write the state file.")
+
+    p_caps = sub.add_parser(
+        "capabilities",
+        help="Print the parameter support matrix (offline, no request).",
+    )
+    p_caps.add_argument("--json", action="store_true", dest="as_json",
+                        help="Print the matrix as JSON.")
+
+    if not argv:
+        parser.print_help()
+        return 1
+    args = parser.parse_args(argv)
+
+    try:
+        if args.command == "capabilities":
+            from core.atgne.search import ENGINE_CLASSES
+
+            matrix = {
+                name: ENGINE_CLASSES[name]().capabilities()
+                for name in AVAILABLE_ENGINES
+                if name in ENGINE_CLASSES
+            }
+            if getattr(args, "as_json", False):
+                console.print_json(json.dumps(matrix))
+                return 0
+            table = Table(title="Atgne parameter support",
+                          title_style="bold cyan", show_lines=False)
+            table.add_column("Engine", style="cyan", no_wrap=True)
+            for option in ("region", "safesearch", "timelimit", "pagination"):
+                table.add_column(option, justify="center")
+            for name, caps in matrix.items():
+                table.add_row(
+                    name,
+                    *[
+                        "[green]yes[/]" if caps.get(option) else "[dim]no[/]"
+                        for option in
+                        ("region", "safesearch", "timelimit", "pagination")
+                    ],
+                )
+            console.print(table)
+            console.print(
+                "[dim]A 'no' means the endpoint ignores that flag — "
+                "-m Atgne warns instead of pretending it was applied.[/dim]"
+            )
+            return 0
+
+        if args.command != "status":
+            parser.print_help()
+            return 2
+
+        if args.offline:
+            report = load_status(workspace)
+            if report is None:
+                console.print(
+                    "[yellow]No saved engine status yet.[/yellow]\n"
+                    "[dim]Run 'atdork engines status' to probe the endpoints."
+                    "[/dim]"
+                )
+                return 1
+        else:
+            names = args.engines or None
+            if names:
+                unknown = [
+                    n for n in names
+                    if str(n).strip().lower() not in AVAILABLE_ENGINES
+                ]
+                if unknown:
+                    console.print(
+                        f"[red]Unknown engine: {', '.join(unknown)}[/red]\n"
+                        f"[dim]Supported: {', '.join(AVAILABLE_ENGINES)}. "
+                        "Use -m ddgs for other backends.[/dim]"
+                    )
+                    return 1
+            # --json must stay machine-readable: no progress chatter on stdout.
+            if not args.as_json:
+                console.print(
+                    f"[dim]Probing {len(names or AVAILABLE_ENGINES)} engine(s) "
+                    f"with {args.query!r}...[/dim]"
+                )
+            records = probe_all(
+                names,
+                query=args.query,
+                timeout=args.timeout,
+                proxy=args.proxy,
+            )
+            report = build_report(records, query=args.query)
+            if not args.no_save:
+                try:
+                    save_status(report, workspace)
+                except OSError as exc:
+                    if args.as_json:
+                        logger.debug("Could not save engine status: %s", exc)
+                    else:
+                        console.print(
+                            f"[yellow]Could not save status: {exc}[/yellow]"
+                        )
+
+        if getattr(args, "as_json", False):
+            console.print_json(json.dumps(report))
+        else:
+            _render_engine_report(report)
+
+        unhealthy = [
+            r for r in report.get("records", [])
+            if str(r.get("status")) in UNHEALTHY
+        ]
+        if unhealthy and not args.as_json:
+            console.print(
+                f"[red]{len(unhealthy)} engine(s) unusable right now.[/red] "
+                "[dim]Retry later, use --proxy, or run -m ddgs.[/dim]"
+            )
+        return 1 if unhealthy else 0
+
+    except KeyboardInterrupt:
+        console.print("\n[yellow]Interrupted.[/yellow]")
+        return 130
+    except ProviderError as exc:
+        console.print(f"[red]Engine error:[/red] {exc}")
+        return 1
+
+
 def main():
     # 1. Parser minimal khusus untuk --config
     config_parser = argparse.ArgumentParser(add_help=False)
@@ -2832,6 +3051,12 @@ def main():
     # --- Plugin management (atdork plugins list|info|run) ---
     if remaining and remaining[0] == "plugins":
         sys.exit(plugins_cli(remaining[1:], workspace))
+
+    # --- Engine health (atdork engines status|capabilities) ---
+    # Needs the loaded config (region/safesearch/proxy defaults) and the env
+    # workspace (state file), so it dispatches after both are resolved.
+    if remaining and remaining[0] == "engines":
+        sys.exit(engines_cli(remaining[1:], workspace))
 
     # 3. Bangun parser penuh
     parser = build_parser()

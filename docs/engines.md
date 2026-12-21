@@ -146,6 +146,57 @@ they reach each endpoint byte-for-byte.
 > IP-based blocking as any scraper; use `--proxy` or a residential egress when
 > an engine serves a CAPTCHA.
 
+### Engine health
+
+The unit tests and golden fixtures prove the *parsers* work; they cannot tell
+you whether an endpoint is usable **from this network, right now**. That is
+what `atdork engines status` is for:
+
+```bash
+atdork engines status                    # probe all three, save the report
+atdork engines status -e mojeek --timeout 5
+atdork engines status --proxy socks5://127.0.0.1:9050
+atdork engines status --offline          # replay the last report, no request
+atdork engines status --json | jq '.records[] | {engine, status}'
+atdork engines capabilities              # the offline parameter matrix
+```
+
+One short query per engine (`--query`, default `test`), sent concurrently —
+**no paging, no retries, no fallback chain**, so a probe never looks like a
+scrape and health data never leaks into the search path. Each record carries:
+
+| Field | Meaning |
+| :--- | :--- |
+| `status` | `ok`, `empty`, `blocked`, `rate_limit`, `network`, `parse`, `http_error`, `error`, `unsupported`. |
+| `latency_ms` | Wall time for the whole probe, including Startpage's token fetch. |
+| `http_status` | The HTTP status that decided the outcome — `202` for DuckDuckGo's challenge, `200` when a challenge marker was found in a normal page. |
+| `results` | How many results the parser extracted. |
+| `error` | The failure message (secrets redacted), or `null`. |
+
+The exit code is the contract for automation: **`0`** when every probed engine
+is usable, **`1`** when any is `blocked` / `rate_limit` / `network` / `parse` /
+`http_error` / `error`. `empty` is reported but does not fail the run, so a
+cron health check does not flap on an odd query.
+
+Reports are written to `<env>/state/engines/engines.json` (or
+`~/.atdork/state/engines/engines.json` without an environment) together with
+the capability matrix, which is what `--offline` replays. `--no-save` skips
+the write; `--json` keeps stdout machine-readable (no progress lines).
+
+A typical run from a data-centre IP — exactly the signal you want before
+blaming a dork:
+
+```text
+┌────────────┬─────────┬─────────┬──────┬─────────┬──────────────────────────┐
+│ Engine     │ Status  │ Latency │ HTTP │ Results │ Detail                   │
+├────────────┼─────────┼─────────┼──────┼─────────┼──────────────────────────┤
+│ duckduckgo │ blocked │  317 ms │  202 │       0 │ Atgne: HTTP 202          │
+│ mojeek     │ blocked │  769 ms │  200 │       0 │ Atgne/mojeek: anti-bot   │
+│ startpage  │ blocked │ 1098 ms │  200 │       0 │ Atgne/startpage: …       │
+└────────────┴─────────┴─────────┴──────┴─────────┴──────────────────────────┘
+3 engine(s) unusable right now. Retry later, use --proxy, or run -m ddgs.
+```
+
 ---
 
 ## API providers
