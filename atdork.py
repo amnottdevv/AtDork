@@ -1,9 +1,49 @@
 #!/usr/bin/env python3
 """
 Atdork - Professional OSINT Tool
-Version : 1.4.1
+Version : 1.4.2
 Author  : alzzmarket
 GitHub  : github.com/amnottdevv/atdork
+
+Changelog (1.4.2):
+  - Atgne hardening (all `-m Atgne`, `-m ddgs` unchanged):
+      * Automatic paging: `search_engine(page=N)` walks up to 10 pages
+        0.3 s apart until --max-results is met, an empty page appears,
+        or the endpoint stops producing new URLs. Cross-page hrefs are
+        deduped, a failure on a later page keeps the results already
+        collected, and engines that declare `pagination: False` are
+        requested exactly once.
+      * Capability matrix (`BaseEngine.supports_*`): asking an engine
+        for an option it cannot apply prints a `[warnings]` notice
+        instead of silently pretending the filter worked. Default-valued
+        options never warn.
+      * `-m Atgne` provably never imports ddgs — the import in
+        core/scanner.py is lazy and a subprocess meta_path guard test
+        fails the build if anything re-introduces it. `ddgs>=7.0` stays
+        installed for `-m ddgs`.
+      * Dropped fallback backends are reported once through the
+        centralised warning channel (code `atgne-fallback-dropped`)
+        instead of vanishing into `logger.debug`.
+      * Golden fixtures: `tests/fixtures/atgne/*.html` are full-page
+        documents (sponsored links, redirect wrappers, entities, markup
+        noise) paired with `.expected.json`, so an XPath regression on
+        real markup fails the suite. `ATGNE_UPDATE_FIXTURES=1`
+        regenerates expectations.
+  - `atdork engines status`: probe every native endpoint with one short
+    query and record status, latency, HTTP status, result count and the
+    failure message. Concurrent, no paging, no retries, no fallback
+    chain. Exit code is the automation contract — 0 when every probed
+    engine is usable, 1 when any is blocked/rate-limited/unreachable —
+    so it drops straight into a cron health check. `--offline` replays
+    the last report from <env>/state/engines/engines.json, `--json`
+    keeps stdout machine-readable, `--no-save` skips the write.
+  - `atdork engines capabilities`: print the offline parameter matrix.
+  - ProviderError carries an optional `http_status`, so a status code
+    raised by a transport (401/403/202/429/5xx) reaches the caller
+    instead of being lost to message parsing. Legacy two-argument
+    raises keep working.
+  - Docs: CLI reference "Engine Subcommands", engines.md "Engine
+    health" with the status table and exit-code contract.
 
 Changelog (1.4.1):
   - Native search engine (Atgne): `-m Atgne` uses primp + lxml scrapers
@@ -200,7 +240,7 @@ from core.plugins import (
     run_plugin,
 )
 
-VERSION = "1.4.1"
+VERSION = "1.4.2"
 
 console = Console()
 logger = logging.getLogger("atdork")
