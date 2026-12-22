@@ -155,7 +155,17 @@ class HttpClient:
         timeout: int = 10,
         verify: Any = True,
         user_agent: Optional[str] = None,
+        label: str = "Atgne",
+        challenge_status: Optional[int] = 202,
     ) -> None:
+        # ``label`` names the caller in every message this transport raises,
+        # so a shared client stays readable when SearXNG (or a future
+        # backend) reuses it.  ``challenge_status`` is the HTTP code that
+        # means "anti-bot challenge" for *this* endpoint: only DuckDuckGo
+        # serves 202 that way, so a self-hosted instance opts out with None
+        # instead of inheriting a message that would be a lie.
+        self.label = str(label or "Atgne")
+        self.challenge_status = challenge_status
         kwargs: Dict[str, Any] = {
             "proxy": proxy or None,
             "timeout": timeout,
@@ -172,46 +182,50 @@ class HttpClient:
             self.client.headers_update({"User-Agent": user_agent})
 
     def request(self, method: str, url: str, **kwargs: Any) -> Any:
+        tag = self.label
         try:
             response = self.client.request(method, url, **kwargs)
         except primp.TimeoutError as exc:
             raise ProviderError(
                 "network",
-                f"Atgne: request timed out ({redact_secrets(str(exc))})",
+                f"{tag}: request timed out ({redact_secrets(str(exc))})",
             ) from None
         except Exception as exc:  # primp raises several Rust-backed types
             raise ProviderError(
                 "network",
-                f"Atgne: request failed "
+                f"{tag}: request failed "
                 f"({type(exc).__name__}: {redact_secrets(str(exc))})",
             ) from None
 
         status = int(response.status_code)
         if status in (401, 403):
             raise ProviderError(
-                "blocked", f"Atgne: HTTP {status} (blocked)",
+                "blocked", f"{tag}: HTTP {status} (blocked)",
                 http_status=status,
             )
-        if status == 202:
+        if (
+            self.challenge_status is not None
+            and status == self.challenge_status
+        ):
             # DuckDuckGo returns 202 for its anti-bot challenge page.
             raise ProviderError(
-                "blocked", "Atgne: HTTP 202 (anti-bot challenge)",
+                "blocked", f"{tag}: HTTP {status} (anti-bot challenge)",
                 http_status=status,
             )
         if status == 429:
             raise ProviderError(
-                "rate_limit", "Atgne: HTTP 429 (rate limited)",
+                "rate_limit", f"{tag}: HTTP {status} (rate limited)",
                 http_status=status,
             )
         if status >= 500:
             raise ProviderError(
-                "network", f"Atgne: HTTP {status} (upstream error)",
+                "network", f"{tag}: HTTP {status} (upstream error)",
                 http_status=status,
             )
         if status >= 400:
             body = redact_secrets((response.text or "")[:200])
             raise ProviderError(
-                "api", f"Atgne: HTTP {status}: {body}", http_status=status,
+                "api", f"{tag}: HTTP {status}: {body}", http_status=status,
             )
         return response
 
