@@ -27,7 +27,8 @@ Complete reference for all command-line arguments available in AtDork.
 | `--safesearch` | Choice | `moderate` | SafeSearch level: `on`, `moderate`, `off` |
 | `--timelimit` | Choice | None | Time filter: `d`, `w`, `m`, `y` |
 | `--backend` | String | `auto` | Search engine(s), comma-separated — scraping backends, API engines (`serper`, `serpapi`, `brave`), or a `profiles:` name. See [Engines & Providers](engines.md). |
-| `-m`, `--method` | Choice | `ddgs` | Scraping implementation: `ddgs` (all ddgs engines) or `Atgne` (native DuckDuckGo, Mojeek, Startpage). Unsupported backends fail with a `-m ddgs` hint. |
+| `-m`, `--method` | Choice | `ddgs` | Search implementation: `ddgs` (all ddgs engines), `Atgne` (native DuckDuckGo, Mojeek, Startpage) or `searxng` (your own self-hosted instance). Unsupported backends fail with a `-m ddgs` hint. |
+| `--searxng-url` | String | None | SearXNG instance for `-m searxng` (overrides `searxng.url` / `SEARXNG_URL`). |
 | `--user-agent` | String | None | Custom User-Agent (auto-rotate if None) |
 | `--timeout` | Integer | `10` | Request timeout in seconds |
 | `--retries` | Integer | `2` | Retry attempts on failure |
@@ -251,19 +252,20 @@ implicitly when any `--<plugin>-*` argument is present.
 
 ## Engine Subcommands
 
-Health of the native Atgne endpoints. `status` sends **one** short query per
+Health of the search endpoints. `status` sends **one** short query per
 engine — no paging, no retries, no fallback chain — and records how each one
-answered. Full guide: [Engines & Providers](engines.md#engine-health).
+answered: the three Atgne scrapers, plus a SearXNG instance when one is
+configured. Full guide: [Engines & Providers](engines.md#engine-health).
 
 | Subcommand | Description |
 | :--- | :--- |
-| `atdork engines status` | Probe every native engine, print the report, save it. |
+| `atdork engines status` | Probe every configured engine, print the report, save it. |
 | `atdork engines status --offline` | Show the last saved report; sends no request. |
 | `atdork engines capabilities` | Print the parameter support matrix (offline). |
 
 | Option | Description |
 | :--- | :--- |
-| `-e`, `--engine NAME` | Probe one engine (repeatable): `duckduckgo`, `mojeek`, `startpage`. |
+| `-e`, `--engine NAME` | Probe one engine (repeatable): `duckduckgo`, `mojeek`, `startpage`, `searxng`. |
 | `--query Q` | Probe query (default `test` — every engine answers it). |
 | `--timeout N` | Per-request timeout in seconds (default `10`). |
 | `--proxy URL` | Route the probe through a proxy. |
@@ -352,8 +354,9 @@ the network.
 | `--region` | Search region/language code. Examples: `us-en`, `uk-en`, `de-de`, `ru-ru`. |
 | `--safesearch` | Filter adult content: `on` (strict), `moderate` (default), `off` (none). |
 | `--timelimit` | Restrict results by time: `d` (day), `w` (week), `m` (month), `y` (year). |
-| `--backend` | Search engine(s) to use. Options: `google`, `bing`, `duckduckgo`, `startpage`, `yandex`, `auto`, a comma-separated list — or an API engine configured under `engines:` in `atdork.yml` (`serper`, `serpapi`, `brave`) or a `profiles:` chain name. See [Engines & Providers](engines.md). |
-| `-m`, `--method` | Scraping implementation: `ddgs` (default) or `Atgne`. Atgne supports `duckduckgo`, `mojeek`, `startpage`; other backends are rejected with a `-m ddgs` hint. |
+| `--backend` | Search engine(s) to use. Options: `google`, `bing`, `duckduckgo`, `startpage`, `yandex`, `auto`, a comma-separated list — or an API engine configured under `engines:` in `atdork.yml` (`serper`, `serpapi`, `brave`) or a `profiles:` chain name. See [Engines & Providers](engines.md). Under `-m searxng` this instead selects the instance's **upstream** engines (`engines=google,bing`), so any name is accepted. |
+| `-m`, `--method` | Search implementation: `ddgs` (default), `Atgne` or `searxng`. Atgne supports `duckduckgo`, `mojeek`, `startpage` and rejects other backends with a `-m ddgs` hint; `searxng` talks to your own instance and requires a URL. |
+| `--searxng-url` | SearXNG instance URL for `-m searxng`, e.g. `http://localhost:8888`. Overrides `searxng.url` in `atdork.yml` and the `SEARXNG_URL` environment variable. |
 
 ---
 

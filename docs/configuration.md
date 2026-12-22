@@ -47,7 +47,7 @@ search:
   safesearch: "moderate"       # on | moderate | off
   timelimit: null              # d | w | m | y | null
   backend: "auto"              # auto, google, serper, a profile name, ...
-  method: "ddgs"               # ddgs | Atgne (DuckDuckGo/Mojeek/Startpage)
+  method: "ddgs"               # ddgs | Atgne | searxng
   fallback:                    # explicit fallback chain (see engines.md)
     - google
     - serper
@@ -71,6 +71,13 @@ engines:
     type: api
     api_key: ${BRAVE_API_KEY}
     qps: 1
+
+# ── Self-hosted metasearch: -m searxng (see engines.md) ─────────
+searxng:
+  url: "http://localhost:8888" # docker run -d -p 8888:8080 searxng/searxng
+  engines: "auto"              # upstream engines: auto, google,bing, ...
+  language: null               # override --region's language; "all" disables
+  categories: null             # e.g. "images" — narrows every query
 
 # ── Named backend chains: --backend resilient ───────────────────
 profiles:
@@ -107,8 +114,8 @@ root (legacy style) or the built-in default.
 | `safesearch` | str | `moderate` | `on`, `moderate`, `off`. |
 | `timelimit` | str/null | `null` | `d`, `w`, `m`, `y`. |
 | `backend` | str | `auto` | Backend, comma list, API engine, or profile name. |
-| `method` | str | `ddgs` | Scraping implementation: `ddgs` (all ddgs engines) or `Atgne` (native DuckDuckGo/Mojeek/Startpage). |
-| `fallback` | list/str | *(ddgs default chain)* | Explicit fallback order, e.g. `[google, serper, brave]`. Replaces the built-in chain; also feeds `--resilient`. Under `method: Atgne`, ddgs-only names are skipped. |
+| `method` | str | `ddgs` | Search implementation: `ddgs` (all ddgs engines), `Atgne` (native DuckDuckGo/Mojeek/Startpage) or `searxng` (your own instance — see [`searxng:`](#searxng)). |
+| `fallback` | list/str | *(ddgs default chain)* | Explicit fallback order, e.g. `[google, serper, brave]`. Replaces the built-in chain; also feeds `--resilient`. Under `method: Atgne` ddgs-only names are skipped; under `method: searxng` only configured API providers are appended (the instance is the primary target). |
 | `timeout` | int | `10` | Per-attempt timeout (seconds). |
 | `retries` | int | `2` | Retries per backend. |
 | `delay` | float | `0.0` | Delay between requests (seconds). |
@@ -176,6 +183,23 @@ Applied when `--resilient` (or `search.resilient: true`) is active:
 | `dir` / `output_dir` | `output_dir` | Default results directory. |
 | `no_snippet` | `no_snippet` | Hide snippets in terminal output. |
 
+### `searxng:`
+
+Instance used by `search.method: searxng` / `-m searxng`. The section is
+optional — without it the method fails fast and tells you the three ways to
+supply a URL.
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `url` | str | *(unset)* | Instance base URL, e.g. `http://localhost:8888`. Override order: `--searxng-url` > this key > `ATDORK_SEARXNG_URL` / `SEARXNG_URL`. |
+| `engines` | str | *(unset = instance default)* | Upstream engines sent as `engines=`, e.g. `google,bing`. Any name is valid here — this method does not validate engine names offline. |
+| `language` | str | *(unset = `--region`)* | Language sent instead of the one derived from `--region`. `"all"` stops sending the parameter. |
+| `categories` | str | *(unset)* | SearXNG category filter, e.g. `it`, `images`. Narrows **every** query, so it is opt-in. |
+
+Unknown keys and non-string values are rejected at load time, like every
+other section. The URL itself is validated lazily, because it may come from
+the environment rather than the file.
+
 ### `workflows`
 
 Reserved for the workflow engine (sequential multi-step runs). Accepted and
@@ -232,6 +256,14 @@ strings. CLI flags always beat the file:
 
 ```bash
 atdork -q "test" --max-results 5 --backend google   # flags win over yml + env
+```
+
+The one nested value with its own environment variables is the SearXNG
+instance URL, which is read directly rather than through `ATDORK_<KEY>`:
+
+```bash
+export SEARXNG_URL=http://localhost:8888     # or ATDORK_SEARXNG_URL
+atdork -m searxng -q "..."                   # --searxng-url still wins
 ```
 
 ---

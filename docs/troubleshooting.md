@@ -151,3 +151,28 @@ See [Docker](docker.md) for volumes, bind mounts, and compose examples.
       disabled and fall back to `auto`, so check ddgs's own warning if Bing
       results stay empty.
     * If Atgne returns `blocked: anti-bot challenge page`, the engine served a CAPTCHA/challenge — rotate `--proxy` or retry later. This is an IP reputation issue, not a parser failure.
+
+## 16. SearXNG: "no instance URL configured"
+
+* **Symptom:** `-m searxng` exits with code 2 before sending any request:
+
+  ```
+  Error: SearXNG: no instance URL configured — set `searxng.url` in atdork.yml,
+  export SEARXNG_URL, or pass --searxng-url http://localhost:8888 (docker run -d
+  -p 8888:8080 searxng/searxng).
+  ```
+* **Cause:** `-m searxng` targets one instance you run; nothing is assumed, so a missing URL fails fast instead of failing query-by-query.
+* **Mitigation Actions:**
+    * Start one: `docker run -d -p 8888:8080 -v searxng:/etc/searxng searxng/searxng`.
+    * Enable the JSON API in `searxng/settings.yml` — `formats: [html, json]`. Without it AtDork gets HTML back and reports `formats: [json]` in the error.
+    * Supply the URL with `--searxng-url`, `searxng.url` in `atdork.yml`, or `SEARXNG_URL` / `ATDORK_SEARXNG_URL`.
+    * `atdork engines status -e searxng` reports `unconfigured` (exit 1) when there is no URL, and `ok`/`empty`/`blocked`/... once there is.
+
+## 17. SearXNG answers, but every result is missing or empty
+
+* **Symptom:** The instance is reachable (`engines status -e searxng` says `ok`) yet queries return nothing, or fail with `upstream engine(s) unresponsive: ...`.
+* **Cause:** SearXNG delegates upstream — Google/Bing/... — and those may be blocked from the host running the instance, rate-limited, or disabled in `settings.yml`.
+* **Mitigation Actions:**
+    * Read the instance's own log; the warning names the engines that did not answer.
+    * Pick engines that work from your IP: `atdork -m searxng --backend mojeek,brave -q "..."`.
+    * A response where *every* upstream is dead with zero results fails on purpose — that is not "this query has no hits".

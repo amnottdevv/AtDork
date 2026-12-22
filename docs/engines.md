@@ -7,7 +7,10 @@ AtDork searches through three kinds of engines:
 2. **Atgne native engines** — AtDork's own scrapers (`-m Atgne`), implemented
    with `primp` (browser TLS/HTTP2 impersonation) and `lxml` (XPath parsing).
    Supported: **DuckDuckGo**, **Mojeek**, **Startpage**.
-3. **Third-party API providers** — official paid/free search APIs
+3. **SearXNG** — your own self-hosted metasearch instance (`-m searxng`),
+   reached through its JSON API. One stable target you control; the engines
+   behind it are SearXNG's business, not AtDork's.
+4. **Third-party API providers** — official paid/free search APIs
    (**Serper.dev**, **SerpApi**, **Brave Search API**), configured under
    `engines:` in `atdork.yml`. Deterministic results, higher reliability, but
    they consume your API credits.
@@ -195,6 +198,118 @@ blaming a dork:
 │ startpage  │ blocked │ 1098 ms │  200 │       0 │ Atgne/startpage: …       │
 └────────────┴─────────┴─────────┴──────┴─────────┴──────────────────────────┘
 3 engine(s) unusable right now. Retry later, use --proxy, or run -m ddgs.
+```
+
+---
+
+## SearXNG backend (`-m searxng`)
+
+`-m Atgne` scrapes DuckDuckGo, Mojeek and Startpage **directly**, so every
+query faces the anti-bot machinery those sites run against data-centre IPs.
+A SearXNG instance moves that scraping onto a host you control and answers
+with a stable JSON document — AtDork talks to your endpoint, and the engines
+behind it keep rotating the way SearXNG's maintainers intend.
+
+> This is **not** a self-hosted index. SearXNG still delegates to
+> Google/Bing/… upstream; AtDork simply stops talking to them itself.
+
+### Quick start
+
+```bash
+docker run -d -p 8888:8080 -v searxng:/etc/searxng searxng/searxng
+
+# JSON API must be enabled — AtDork asks for `format=json`:
+#   in searxng/settings.yml →  formats: [html, json]
+atdork -m searxng --searxng-url http://localhost:8888 -q "site:example.com"
+```
+
+The URL comes from the first source that has one:
+
+| Order | Source |
+| :--- | :--- |
+| 1 | `--searxng-url URL` (this run only) |
+| 2 | `searxng.url` in `atdork.yml` |
+| 3 | `ATDORK_SEARXNG_URL` or `SEARXNG_URL` |
+
+An unset URL fails **before any request is sent**:
+
+```text
+Error: SearXNG: no instance URL configured — set `searxng.url` in atdork.yml,
+export SEARXNG_URL, or pass --searxng-url http://localhost:8888 (docker run -d
+-p 8888:8080 searxng/searxng).
+```
+
+### `--backend` means something different here
+
+Under `-m searxng`, `--backend` selects the instance's **upstream** engines
+(the `engines=` query parameter), not AtDork's own backends:
+
+```bash
+atdork -m searxng --backend google,bing -q "..."   # ask for those two
+atdork -m searxng -q "..."                         # auto: instance defaults
+```
+
+So `--backend bing` **works** under `-m searxng` even though it fails fast
+under `-m Atgne` — the same string, two different meanings. AtDork cannot
+validate engine names offline, because only your instance knows which
+engines it runs; an unknown name simply yields no results.
+
+### Parameter mapping
+
+| AtDork flag | SearXNG parameter | Notes |
+| :--- | :--- | :--- |
+| `--region us-en` | `language` | Language subtag only (`us-en` → `en`) — SearXNG has no country filter. Set `searxng.language: all` to stop sending it. |
+| `--safesearch off/moderate/on` | `safesearch` `0/1/2` | |
+| `--timelimit d/w/m/y` | `time_range` `day/week/month/year` | |
+| `--max-results N` | `pageno` pages | Walks pages until met, an empty page appears, or a page repeats itself (same rules as Atgne: 10 pages, 0.3 s apart). |
+| `--backend` | `engines` | Only sent when set explicitly. |
+| `--timeout` | — | Per-request timeout on AtDork's side. |
+
+Everything the caller asked for is sent **including defaults**: a
+self-hosted instance carries its own `safesearch` and language, so honouring
+AtDork's declared values is the point rather than letting the instance guess.
+
+### Fallback
+
+The instance is the primary target. Because SearXNG fans out upstream
+itself, there is no client-side list of scraping engines to try — but API
+providers named in `search.fallback` (serper/serpapi/brave) **are** appended
+and still run when the instance is down. ddgs-only names cannot run here and
+are reported once through the `[warnings]` channel:
+
+```text
+[warnings] SearXNG: 'bing' ignored in the fallback chain — SearXNG delegates
+to its own upstream engines. Use -m ddgs to run them directly, or drop them
+from search.fallback.
+```
+
+### Degraded instances
+
+A response that reaches AtDork but forwards to nothing is **not** reported
+as "no results":
+
+```text
+[warnings] SearXNG: upstream engine(s) unresponsive: brave, google The
+instance answered but those engines did not — check the instance's own log,
+or retry later.
+```
+
+and if every upstream is dead with zero results, the query fails outright
+instead of returning an empty success. `atdork engines status` shows the
+same thing as a row:
+
+| Status | Meaning |
+| :--- | :--- |
+| `ok` | Answered and returned results. |
+| `empty` | Reachable and parseable, but no results. |
+| `unconfigured` | No instance URL — asked for, not available. |
+| `blocked` | HTTP 401/403 (auth or reverse-proxy refusal). |
+| `network` / `rate_limit` / `parse` / `error` | Same meanings as the Atgne rows. |
+
+```bash
+atdork engines status                       # probes the instance when one is configured
+atdork engines status -e searxng            # probe only the instance (exit 1 if unconfigured)
+atdork engines capabilities                 # includes the searxng row
 ```
 
 ---

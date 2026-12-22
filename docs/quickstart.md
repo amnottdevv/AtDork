@@ -23,10 +23,14 @@ atdork -q "site:gov filetype:pdf" -r 10
 atdork -q "inurl:admin" -m Atgne                    # native: DDG, Mojeek, Startpage
 atdork -q "inurl:admin" -m Atgne --backend mojeek   # one native engine
 atdork -q "inurl:admin" -m ddgs --backend bing      # full ddgs engine set
+atdork -q "inurl:admin" -m searxng --searxng-url http://localhost:8888
 ```
 
 Atgne rejects engines it does not implement (`bing`, `google`, ...) with a
-clear `-m ddgs` hint instead of returning empty results.
+clear `-m ddgs` hint instead of returning empty results. `-m searxng` needs
+an instance URL (see [Engines & Providers](engines.md#searxng-backend--m-searxng))
+and accepts any engine name, because those are the instance's own upstream
+engines.
 
 ## 2. Storing Extracted Data to Disk
 
