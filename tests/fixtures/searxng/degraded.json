@@ -1,0 +1,16 @@
+{
+  "query": "site:example.com",
+  "number_of_results": 0,
+  "results": [],
+  "answers": [],
+  "corrections": [],
+  "suggestions": [],
+  "unresponsive_engines": [
+    ["google", "HTTP 429"],
+    ["bing", "HTTP 403"],
+    ["duckduckgo", "timeout"]
+  ],
+  "engines": ["google", "bing", "duckduckgo"],
+  "language": "en",
+  "safesearch": 1
+}

@@ -78,6 +78,7 @@ SECTION_DEFAULTS: Dict[str, Dict[str, Any]] = {
     "output": {},       # format / dir (flattened onto the CLI-facing keys)
     "workflows": {},    # workflow definitions (core/workflow.py)
     "plugins": {},      # plugin system: enabled/disabled/paths/options
+    "searxng": {},      # self-hosted metasearch instance (-m searxng)
 }
 
 # Keys accepted inside the `search:` section (subset of search-related knobs).
@@ -96,6 +97,9 @@ PLUGINS_KEYS = {"enabled", "disabled", "paths", "options", "sources"}
 
 # Keys accepted inside one `plugins.sources.<name>` entry.
 PLUGINS_SOURCE_KEYS = {"url", "ref", "index"}
+
+# Keys accepted inside the `searxng:` section (core/searxng.py).
+SEARXNG_KEYS = {"url", "engines", "language", "categories"}
 
 _SOURCE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
@@ -194,11 +198,11 @@ def _validate_layer(data: Dict[str, Any], source: str) -> None:
 
     for method_value in (search.get("method"), data.get("method")):
         if method_value is not None and str(method_value).strip().lower() not in (
-            "ddgs", "atgne",
+            "ddgs", "atgne", "searxng",
         ):
             raise ConfigError(
                 f"{source}: search.method {method_value!r} is not supported "
-                "(supported: ddgs, Atgne)"
+                "(supported: ddgs, Atgne, searxng)"
             )
 
     engines = _require_dict(data, "engines", source)
@@ -232,6 +236,23 @@ def _validate_layer(data: Dict[str, Any], source: str) -> None:
             f"{source}: unknown output key(s): {', '.join(sorted(bad))} "
             f"(known: {', '.join(sorted(OUTPUT_KEYS))})"
         )
+
+    # SearXNG instance for `-m searxng`: url + optional defaults.  The URL
+    # itself is validated lazily by core/searxng.py (it may come from the
+    # environment instead), so only the shape is checked here.
+    searxng = _require_dict(data, "searxng", source)
+    bad = [k for k in searxng if k not in SEARXNG_KEYS]
+    if bad:
+        raise ConfigError(
+            f"{source}: unknown searxng key(s): {', '.join(sorted(bad))} "
+            f"(known: {', '.join(sorted(SEARXNG_KEYS))})"
+        )
+    for key in ("url", "engines", "language", "categories"):
+        value = searxng.get(key)
+        if value is not None and not isinstance(value, str):
+            raise ConfigError(
+                f"{source}: searxng.{key} must be a string"
+            )
 
     # Workflows: structural check only (deep step-by-step validation lives in
     # core/workflow.py, invoked by `atdork workflow validate|run` — importing

@@ -54,7 +54,9 @@ _KIND_STATUS = {
 }
 
 #: Statuses that mean "this engine cannot be used right now".
-UNHEALTHY = ("blocked", "rate_limit", "network", "parse", "http_error", "error")
+#: ``unconfigured`` is SearXNG without a URL — asked for, not available.
+UNHEALTHY = ("blocked", "rate_limit", "network", "parse", "http_error",
+             "error", "unconfigured")
 
 
 def now_iso() -> str:
@@ -83,7 +85,25 @@ def probe_engine(
     ``client_factory`` exists so tests can supply a fake transport; production
     callers get a fresh :class:`HttpClient` per probe, exactly like the search
     path, so cookies cannot leak between engines.
+
+    ``searxng`` is delegated rather than looked up in :data:`ENGINE_CLASSES`:
+    it is a different protocol (JSON API against an instance you run) with a
+    different notion of "unhealthy", but the record shape is identical so the
+    CLI can render both in one table.
     """
+    name = str(name).strip().lower()
+    if name == "searxng":
+        from core.searxng import probe as searxng_probe
+
+        return searxng_probe(
+            query=query,
+            timeout=timeout,
+            proxy=proxy,
+            verify=verify,
+            user_agent=user_agent,
+            client_factory=client_factory,
+        )
+
     record: Dict[str, Any] = {
         "engine": name,
         "status": "unknown",
@@ -94,7 +114,7 @@ def probe_engine(
         "checked_at": now_iso(),
     }
 
-    engine_cls = ENGINE_CLASSES.get(str(name).strip().lower())
+    engine_cls = ENGINE_CLASSES.get(name)
     if engine_cls is None:
         record["status"] = "unsupported"
         record["error"] = (
@@ -209,14 +229,22 @@ def build_report(
     records: Sequence[Dict[str, Any]], *, query: str = DEFAULT_QUERY
 ) -> Dict[str, Any]:
     """Wrap probe records in the document that gets persisted."""
+    capabilities = {
+        name: ENGINE_CLASSES[name]().capabilities()
+        for name in AVAILABLE_ENGINES
+        if name in ENGINE_CLASSES
+    }
+    # SearXNG only belongs in the report when it was actually probed or the
+    # instance is configured — otherwise `--offline` would advertise a
+    # backend the user never set up.
+    if any(str(r.get("engine")) == "searxng" for r in records):
+        from core.searxng import capabilities as searxng_capabilities
+
+        capabilities["searxng"] = searxng_capabilities()
     return {
         "updated_at": now_iso(),
         "query": query,
-        "capabilities": {
-            name: ENGINE_CLASSES[name]().capabilities()
-            for name in AVAILABLE_ENGINES
-            if name in ENGINE_CLASSES
-        },
+        "capabilities": capabilities,
         "records": list(records),
     }
 

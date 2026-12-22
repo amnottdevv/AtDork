@@ -266,10 +266,10 @@ def search_dork(
             back to FALLBACK_BACKENDS.
         forced_proxy: Paksa proxy ini untuk percobaan pertama (dipakai oleh
             FallbackManager untuk menerapkan keputusan rotasi proxy).
-        method: Search implementation — ``ddgs`` (default, all ddgs engines)
-            or ``atgne``/``Atgne`` (native primp+lxml: duckduckgo, mojeek,
-            startpage). Unsupported backends fail fast with a hint to use
-            ``-m ddgs``.
+        method: Search implementation — ``ddgs`` (default, all ddgs engines),
+            ``atgne``/``Atgne`` (native primp+lxml: duckduckgo, mojeek,
+            startpage) or ``searxng`` (self-hosted metasearch instance).
+            Unsupported backends fail fast with a hint to use ``-m ddgs``.
 
     Returns:
         List of result dicts with keys 'title', 'href', 'body'.
@@ -293,13 +293,15 @@ def search_dork(
     profiles = _config_section("profiles")
 
     method_value = str(method or "ddgs").strip().lower()
-    if method_value not in ("ddgs", "atgne"):
+    if method_value not in ("ddgs", "atgne", "searxng"):
         raise ProviderConfigError(
-            f"unknown search method {method!r} (supported: ddgs, Atgne)"
+            f"unknown search method {method!r} "
+            "(supported: ddgs, Atgne, searxng)"
         )
 
     atgne_search_auto = None
     atgne_search_engine = None
+    searxng_search = None
     if method_value == "atgne":
         # Lazy import: primp/lxml are only needed for the native engine.
         from core.atgne import plan_backends, search_auto, search_engine
@@ -308,6 +310,18 @@ def search_dork(
         atgne_search_engine = search_engine
         try:
             backends_to_try = plan_backends(
+                backend, fallback_backends, chain, profiles or None
+            )
+        except ProviderError as exc:
+            raise ProviderConfigError(str(exc)) from None
+    elif method_value == "searxng":
+        # Lazy import: a self-hosted instance is optional infrastructure.
+        from core.searxng import plan_backends as searxng_plan_backends
+        from core.searxng import search_searxng
+
+        searxng_search = search_searxng
+        try:
+            backends_to_try = searxng_plan_backends(
                 backend, fallback_backends, chain, profiles or None
             )
         except ProviderError as exc:
@@ -426,6 +440,28 @@ def search_dork(
                     elapsed = time.time() - start_time
                     logger.debug(
                         "Atgne %s returned %d results in %.2fs",
+                        backend_name, len(results), elapsed
+                    )
+                elif method_value == "searxng":
+                    # Self-hosted metasearch: one JSON API, one target.
+                    # `backend_name` is the upstream-engine spec (auto or
+                    # "google,bing"), not an AtDork engine name.
+                    start_time = time.time()
+                    results = searxng_search(
+                        backend_name,
+                        query,
+                        max_results=max_results,
+                        region=region,
+                        safesearch=safesearch,
+                        timelimit=timelimit,
+                        timeout=current_timeout,
+                        proxy=current_proxy,
+                        verify=verify,
+                        user_agent=user_agent,
+                    )
+                    elapsed = time.time() - start_time
+                    logger.debug(
+                        "SearXNG %s returned %d results in %.2fs",
                         backend_name, len(results), elapsed
                     )
                 else:

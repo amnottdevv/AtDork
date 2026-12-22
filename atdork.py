@@ -170,7 +170,9 @@ from rich.prompt import Prompt
 from rich.table import Table
 from pyfiglet import Figlet
 
-from core.config import load_config, get_setting, override_setting, ConfigError
+from core.config import (
+    load_config, get_setting, override_setting, ConfigError, SECTION_DEFAULTS,
+)
 from core.env import EnvError, guard_if_env, resolve_env
 from core.proxy_manager import create_proxy_manager
 from core.filter_vuln import filter_vulnerable
@@ -346,11 +348,15 @@ def build_parser():
                              "chain name from profiles:. With -m Atgne only "
                              "duckduckgo/mojeek/startpage (+ API engines) are valid.")
     parser.add_argument("-m", "--method", type=str.lower,
-                        choices=["ddgs", "atgne"], default="ddgs",
+                        choices=["ddgs", "atgne", "searxng"], default="ddgs",
                         help="Search implementation: ddgs (default, every ddgs "
-                             "engine) or Atgne (native primp+lxml: duckduckgo, "
-                             "mojeek, startpage). Unsupported --backend values "
-                             "fail fast with a -m ddgs hint.")
+                             "engine), Atgne (native primp+lxml: duckduckgo, "
+                             "mojeek, startpage) or searxng (your own "
+                             "self-hosted SearXNG instance). Unsupported "
+                             "--backend values fail fast with a -m ddgs hint.")
+    parser.add_argument("--searxng-url", metavar="URL", default=None,
+                        help="SearXNG instance for -m searxng "
+                             "(overrides searxng.url / SEARXNG_URL).")
 
     # Request tuning
     parser.add_argument("--user-agent", type=str, help="Custom User-Agent.")
@@ -993,12 +999,22 @@ def cli_mode(args):
 
     args.max_results = max(1, min(100, args.max_results))
     args.method = str(getattr(args, "method", "ddgs") or "ddgs").strip().lower()
-    if args.method not in ("ddgs", "atgne"):
+    if args.method not in ("ddgs", "atgne", "searxng"):
         console.print(
             f"[red]Error: unknown search method {args.method!r} "
-            "(supported: ddgs, Atgne).[/red]"
+            "(supported: ddgs, Atgne, searxng).[/red]"
         )
         sys.exit(2)
+
+    # `--searxng-url` wins over the config file for this run only: merge it
+    # into the loaded section rather than replacing it, so `searxng.engines`
+    # and the other defaults survive.
+    searxng_url = getattr(args, "searxng_url", None)
+    if searxng_url:
+        section = get_setting("searxng")
+        merged = dict(section) if isinstance(section, dict) else {}
+        merged["url"] = str(searxng_url).strip().rstrip("/")
+        override_setting("searxng", merged)
 
     # Fail fast before touching the database/proxies: Atgne only implements
     # duckduckgo, mojeek and startpage. Other ddgs scrapers (e.g. bing) must
@@ -1009,6 +1025,22 @@ def cli_mode(args):
 
         try:
             validate_backend(args.backend, profiles=get_setting("profiles") or {})
+        except ProviderError as exc:
+            console.print(f"[red]Error: {exc}[/red]")
+            sys.exit(2)
+
+    # Same fail-fast for SearXNG, but the thing being validated is the
+    # instance URL: without it every query would fail one-by-one inside the
+    # search loop. No engine name is rejected here — those are the
+    # instance's own upstream engines.
+    if args.method == "searxng":
+        from core.providers import ProviderError
+        from core.searxng import validate_backend as validate_searxng
+
+        try:
+            validate_searxng(
+                args.backend, profiles=get_setting("profiles") or {}
+            )
         except ProviderError as exc:
             console.print(f"[red]Error: {exc}[/red]")
             sys.exit(2)
@@ -2339,8 +2371,9 @@ def _watch_add_search_flags(parser) -> None:
     """Search flags shared by `watch add` and `watch run`."""
     parser.add_argument("--backend", help="Search backend for this watch.")
     parser.add_argument("-m", "--method", type=str.lower,
-                        choices=["ddgs", "atgne"],
-                        help="Search method for this watch (ddgs or Atgne).")
+                        choices=["ddgs", "atgne", "searxng"],
+                        help="Search method for this watch (ddgs, Atgne or "
+                             "searxng).")
     parser.add_argument("--max-results", type=int, dest="max_results",
                         help="Results per dork.")
     parser.add_argument("--timeout", type=int, help="Request timeout (seconds).")
@@ -2809,6 +2842,7 @@ _ENGINE_STATUS_STYLE = {
     "parse": "red",
     "http_error": "red",
     "error": "red",
+    "unconfigured": "yellow",
     "unsupported": "dim",
     "unknown": "dim",
 }
@@ -2820,7 +2854,7 @@ def _render_engine_report(report: Dict[str, Any]) -> None:
 
     records = report.get("records", [])
     table = Table(
-        title=f"Atgne engines — probed {report.get('updated_at', '?')}",
+        title=f"Search engines — probed {report.get('updated_at', '?')}",
         title_style="bold cyan",
         show_lines=False,
     )
@@ -2866,12 +2900,18 @@ def engines_cli(argv: List[str], workspace=None) -> int:
         save_status,
     )
     from core.providers import ProviderError
+    from core.searxng import is_configured as searxng_is_configured
+
+    #: Everything `engines status` knows how to probe.
+    PROBE_TARGETS = (*AVAILABLE_ENGINES, "searxng")
 
     parser = argparse.ArgumentParser(
         prog="atdork engines",
-        description="Health of the native Atgne endpoints. 'status' sends one "
+        description="Health of the search endpoints. 'status' sends one "
                     "short query per engine and records latency, HTTP status "
-                    "and whether an anti-bot challenge was served.",
+                    "and whether an anti-bot challenge was served — the three "
+                    "Atgne scrapers plus a SearXNG instance when one is "
+                    "configured.",
     )
     sub = parser.add_subparsers(dest="command")
 
@@ -2881,7 +2921,7 @@ def engines_cli(argv: List[str], workspace=None) -> int:
     p_status.add_argument(
         "-e", "--engine", action="append", default=[], dest="engines",
         metavar="NAME", help=f"Probe one engine (repeatable): "
-                             f"{', '.join(AVAILABLE_ENGINES)}.",
+                             f"{', '.join(PROBE_TARGETS)}.",
     )
     p_status.add_argument("--query", default=DEFAULT_QUERY, metavar="Q",
                           help=f"Probe query (default: {DEFAULT_QUERY!r}).")
@@ -2911,16 +2951,18 @@ def engines_cli(argv: List[str], workspace=None) -> int:
     try:
         if args.command == "capabilities":
             from core.atgne.search import ENGINE_CLASSES
+            from core.searxng import capabilities as searxng_capabilities
 
             matrix = {
                 name: ENGINE_CLASSES[name]().capabilities()
                 for name in AVAILABLE_ENGINES
                 if name in ENGINE_CLASSES
             }
+            matrix["searxng"] = searxng_capabilities()
             if getattr(args, "as_json", False):
                 console.print_json(json.dumps(matrix))
                 return 0
-            table = Table(title="Atgne parameter support",
+            table = Table(title="Search parameter support (-m Atgne / -m searxng)",
                           title_style="bold cyan", show_lines=False)
             table.add_column("Engine", style="cyan", no_wrap=True)
             for option in ("region", "safesearch", "timelimit", "pagination"):
@@ -2937,7 +2979,9 @@ def engines_cli(argv: List[str], workspace=None) -> int:
             console.print(table)
             console.print(
                 "[dim]A 'no' means the endpoint ignores that flag — "
-                "-m Atgne warns instead of pretending it was applied.[/dim]"
+                "-m Atgne and -m searxng warn instead of pretending it was "
+                "applied. searxng maps region to its language parameter "
+                "(no country filter).[/dim]"
             )
             return 0
 
@@ -2955,23 +2999,28 @@ def engines_cli(argv: List[str], workspace=None) -> int:
                 )
                 return 1
         else:
-            names = args.engines or None
-            if names:
-                unknown = [
-                    n for n in names
-                    if str(n).strip().lower() not in AVAILABLE_ENGINES
-                ]
+            if args.engines:
+                names = [str(n).strip().lower() for n in args.engines
+                         if str(n).strip()]
+                unknown = [n for n in names if n not in PROBE_TARGETS]
                 if unknown:
                     console.print(
                         f"[red]Unknown engine: {', '.join(unknown)}[/red]\n"
-                        f"[dim]Supported: {', '.join(AVAILABLE_ENGINES)}. "
+                        f"[dim]Supported: {', '.join(PROBE_TARGETS)}. "
                         "Use -m ddgs for other backends.[/dim]"
                     )
                     return 1
+            else:
+                # Probe the instance only when there is one to probe: an
+                # unconfigured backend would otherwise show up as a failure
+                # on every run of a health check that never asked for it.
+                names = list(AVAILABLE_ENGINES)
+                if searxng_is_configured():
+                    names.append("searxng")
             # --json must stay machine-readable: no progress chatter on stdout.
             if not args.as_json:
                 console.print(
-                    f"[dim]Probing {len(names or AVAILABLE_ENGINES)} engine(s) "
+                    f"[dim]Probing {len(names)} engine(s) "
                     f"with {args.query!r}...[/dim]"
                 )
             records = probe_all(
@@ -3104,8 +3153,9 @@ def main():
     # 4. Hanya terapkan kunci yang valid (dikenali oleh parser).
     #    Kunci berupa section v2 (search/engines/profiles/...) sengaja tidak
     #    diterapkan ke parser — mereka dibaca modul via get_setting().
-    v2_section_keys = {"search", "engines", "profiles", "resilience",
-                       "output", "workflows", "version", "plugins"}
+    #    Diturunkan dari SECTION_DEFAULTS supaya menambah section di
+    #    core/config.py tidak perlu mengedit daftar ini lagi.
+    v2_section_keys = set(SECTION_DEFAULTS) | {"version"}
     valid_dests = {action.dest for action in parser._actions if action.dest != 'help'}
     filtered_config = {k: v for k, v in config.items() if k in valid_dests}
     ignored = set(config.keys()) - set(filtered_config.keys()) - v2_section_keys

@@ -1,0 +1,8 @@
+{
+  "error": {
+    "kind": "api",
+    "message": "SearXNG: Too many requests from this instance. Retry later."
+  },
+  "results": [],
+  "unresponsive": []
+}

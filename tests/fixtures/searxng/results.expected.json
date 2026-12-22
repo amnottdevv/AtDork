@@ -1,0 +1,34 @@
+{
+  "error": null,
+  "results": [
+    {
+      "body": "First snippet with 'quotes' and & ampersands",
+      "href": "https://example.com/one?a=1&b=2",
+      "title": "Example Domain One"
+    },
+    {
+      "body": "Second snippet",
+      "href": "https://example.org/two",
+      "title": "Example Two"
+    },
+    {
+      "body": "",
+      "href": "https://example.net/three",
+      "title": "Example Three"
+    },
+    {
+      "body": "same URL twice — the paging loop must dedupe this",
+      "href": "https://example.com/one?a=1&b=2",
+      "title": "Duplicate of the first result"
+    },
+    {
+      "body": "An empty title must fall back to the URL, never to a blank row.",
+      "href": "https://en.wikipedia.org/wiki/Example",
+      "title": "https://en.wikipedia.org/wiki/Example"
+    }
+  ],
+  "unresponsive": [
+    "qwant",
+    "mojeek"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "query": "zzznohitsxyz123",
+  "number_of_results": 0,
+  "results": [],
+  "answers": [],
+  "corrections": [],
+  "suggestions": ["example", "examples"],
+  "unresponsive_engines": [],
+  "engines": ["google", "bing"],
+  "language": "en",
+  "safesearch": 1
+}

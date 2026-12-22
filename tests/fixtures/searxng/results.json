@@ -1,0 +1,72 @@
+{
+  "query": "site:example.com",
+  "number_of_results": 1840000,
+  "results": [
+    {
+      "engine": "google",
+      "template": "default",
+      "title": "Example Domain <b>One</b>",
+      "url": "https://example.com/one?a=1&b=2",
+      "content": "First  snippet with &#39;quotes&#39; and &amp; ampersands",
+      "publishedDate": "2026-01-04T10:11:12+00:00",
+      "img_src": "https://cdn.example.com/one.png",
+      "thumbnail": "https://cdn.example.com/one-small.png",
+      "length": 4210
+    },
+    {
+      "engine": "bing",
+      "template": "default",
+      "title": "Example Two",
+      "url": "https://example.org/two",
+      "content": "Second snippet",
+      "publishedDate": null,
+      "score": 4.2
+    },
+    {
+      "engine": "duckduckgo",
+      "template": "default",
+      "title": "Example Three",
+      "url": "https://example.net/three",
+      "content": null,
+      "answers": []
+    },
+    {
+      "engine": "brave",
+      "template": "images",
+      "title": "Magnet noise that must never reach the output",
+      "url": "magnet:?xt=urn:btih:0123456789abcdef",
+      "content": "dropped because AtDork only handles web URLs"
+    },
+    {
+      "engine": "google",
+      "template": "default",
+      "title": "Duplicate of the first result",
+      "url": "https://example.com/one?a=1&b=2",
+      "content": "same URL twice — the paging loop must dedupe this"
+    },
+    {
+      "engine": "startpage",
+      "template": "default",
+      "title": "Relative link result",
+      "url": "/local/path",
+      "content": "dropped: not an absolute web URL"
+    },
+    {
+      "engine": "wikipedia",
+      "template": "default",
+      "title": "",
+      "url": "https://en.wikipedia.org/wiki/Example",
+      "content": "An empty title must fall back to the URL, never to a blank row."
+    }
+  ],
+  "answers": ["Example Domain is a domain reserved for documentation."],
+  "corrections": ["did you mean: example.com"],
+  "suggestions": ["example corporation", "example sentence"],
+  "unresponsive_engines": [
+    ["qwant", "HTTP 403"],
+    ["mojeek", "timeout"]
+  ],
+  "engines": ["google", "bing", "duckduckgo", "brave", "startpage", "wikipedia"],
+  "language": "en",
+  "safesearch": 1
+}
