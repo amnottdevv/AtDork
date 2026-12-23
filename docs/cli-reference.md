@@ -27,7 +27,7 @@ Complete reference for all command-line arguments available in AtDork.
 | `--safesearch` | Choice | `moderate` | SafeSearch level: `on`, `moderate`, `off` |
 | `--timelimit` | Choice | None | Time filter: `d`, `w`, `m`, `y` |
 | `--backend` | String | `auto` | Search engine(s), comma-separated — scraping backends, API engines (`serper`, `serpapi`, `brave`), or a `profiles:` name. See [Engines & Providers](engines.md). |
-| `-m`, `--method` | Choice | `ddgs` | Search implementation: `ddgs` (all ddgs engines), `Atgne` (native DuckDuckGo, Mojeek, Startpage) or `searxng` (your own self-hosted instance). Unsupported backends fail with a `-m ddgs` hint. |
+| `-m`, `--method` | Choice | `ddgs` | Search implementation: `ddgs` (all ddgs engines), `Atgne` (native DuckDuckGo, Mojeek, Startpage), `searxng` (your own self-hosted instance) or `atgne-dark` (the `.onion` indexes, through Tor). Unsupported backends fail with a `-m ddgs` hint. |
 | `--searxng-url` | String | None | SearXNG instance for `-m searxng` (overrides `searxng.url` / `SEARXNG_URL`). |
 | `--user-agent` | String | None | Custom User-Agent (auto-rotate if None) |
 | `--timeout` | Integer | `10` | Request timeout in seconds |
@@ -35,7 +35,7 @@ Complete reference for all command-line arguments available in AtDork.
 | `--delay` | Float | `0` | Delay between requests (seconds) |
 | `--proxy` | String | None | Comma-separated proxy URLs |
 | `--proxy-file` | Path | None | File with proxy URLs (one per line) |
-| `--tor` | Boolean | `false` | Use Tor SOCKS5 proxy |
+| `--tor` | Boolean | `false` | Use Tor SOCKS5 proxy (`socks5h://127.0.0.1:9050`). Required for `-m atgne-dark` unless `dark.proxy`, `ATDORK_TOR_PROXY` or a SOCKS `--proxy` says where Tor is. |
 | `--strict` | Boolean | `false` | Fail if all proxies are down (no direct fallback) |
 | `--proxy-cooldown` | Integer | `60` | Cooldown after proxy failure (seconds) |
 | `--max-failures` | Integer | `3` | Remove proxy after N consecutive failures |
@@ -255,7 +255,8 @@ implicitly when any `--<plugin>-*` argument is present.
 Health of the search endpoints. `status` sends **one** short query per
 engine — no paging, no retries, no fallback chain — and records how each one
 answered: the three Atgne scrapers, plus a SearXNG instance when one is
-configured. Full guide: [Engines & Providers](engines.md#engine-health).
+configured, plus any dark engine you name explicitly. Full guide:
+[Engines & Providers](engines.md#engine-health).
 
 | Subcommand | Description |
 | :--- | :--- |
@@ -265,7 +266,7 @@ configured. Full guide: [Engines & Providers](engines.md#engine-health).
 
 | Option | Description |
 | :--- | :--- |
-| `-e`, `--engine NAME` | Probe one engine (repeatable): `duckduckgo`, `mojeek`, `startpage`, `searxng`. |
+| `-e`, `--engine NAME` | Probe one engine (repeatable): `duckduckgo`, `mojeek`, `startpage`, `searxng`, and the dark engines `ahmia`, `torch`, `excavator`, `duckduckgo-onion`, `haystack` (aliases accepted). Dark engines are probed **only** when named — a health check must not depend on Tor. |
 | `--query Q` | Probe query (default `test` — every engine answers it). |
 | `--timeout N` | Per-request timeout in seconds (default `10`). |
 | `--proxy URL` | Route the probe through a proxy. |
@@ -354,8 +355,8 @@ the network.
 | `--region` | Search region/language code. Examples: `us-en`, `uk-en`, `de-de`, `ru-ru`. |
 | `--safesearch` | Filter adult content: `on` (strict), `moderate` (default), `off` (none). |
 | `--timelimit` | Restrict results by time: `d` (day), `w` (week), `m` (month), `y` (year). |
-| `--backend` | Search engine(s) to use. Options: `google`, `bing`, `duckduckgo`, `startpage`, `yandex`, `auto`, a comma-separated list — or an API engine configured under `engines:` in `atdork.yml` (`serper`, `serpapi`, `brave`) or a `profiles:` chain name. See [Engines & Providers](engines.md). Under `-m searxng` this instead selects the instance's **upstream** engines (`engines=google,bing`), so any name is accepted. |
-| `-m`, `--method` | Search implementation: `ddgs` (default), `Atgne` or `searxng`. Atgne supports `duckduckgo`, `mojeek`, `startpage` and rejects other backends with a `-m ddgs` hint; `searxng` talks to your own instance and requires a URL. |
+| `--backend` | Search engine(s) to use. Options: `google`, `bing`, `duckduckgo`, `startpage`, `yandex`, `auto`, a comma-separated list — or an API engine configured under `engines:` in `atdork.yml` (`serper`, `serpapi`, `brave`) or a `profiles:` chain name. See [Engines & Providers](engines.md). Under `-m searxng` this instead selects the instance's **upstream** engines (`engines=google,bing`), so any name is accepted; under `-m atgne-dark` it selects one or more `.onion` indexes (`ahmia`, `torch`, `excavator`, `duckduckgo-onion`, `haystack`, or `auto`). |
+| `-m`, `--method` | Search implementation: `ddgs` (default), `Atgne`, `searxng` or `atgne-dark`. Atgne supports `duckduckgo`, `mojeek`, `startpage` and rejects other backends with a `-m ddgs` hint; `searxng` talks to your own instance and requires a URL; `atgne-dark` queries `.onion` indexes and requires a Tor SOCKS proxy. |
 | `--searxng-url` | SearXNG instance URL for `-m searxng`, e.g. `http://localhost:8888`. Overrides `searxng.url` in `atdork.yml` and the `SEARXNG_URL` environment variable. |
 
 ---

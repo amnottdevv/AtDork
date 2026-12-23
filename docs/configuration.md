@@ -47,7 +47,7 @@ search:
   safesearch: "moderate"       # on | moderate | off
   timelimit: null              # d | w | m | y | null
   backend: "auto"              # auto, google, serper, a profile name, ...
-  method: "ddgs"               # ddgs | Atgne | searxng
+  method: "ddgs"               # ddgs | Atgne | searxng | atgne-dark
   fallback:                    # explicit fallback chain (see engines.md)
     - google
     - serper
@@ -114,8 +114,8 @@ root (legacy style) or the built-in default.
 | `safesearch` | str | `moderate` | `on`, `moderate`, `off`. |
 | `timelimit` | str/null | `null` | `d`, `w`, `m`, `y`. |
 | `backend` | str | `auto` | Backend, comma list, API engine, or profile name. |
-| `method` | str | `ddgs` | Search implementation: `ddgs` (all ddgs engines), `Atgne` (native DuckDuckGo/Mojeek/Startpage) or `searxng` (your own instance — see [`searxng:`](#searxng)). |
-| `fallback` | list/str | *(ddgs default chain)* | Explicit fallback order, e.g. `[google, serper, brave]`. Replaces the built-in chain; also feeds `--resilient`. Under `method: Atgne` ddgs-only names are skipped; under `method: searxng` only configured API providers are appended (the instance is the primary target). |
+| `method` | str | `ddgs` | Search implementation: `ddgs` (all ddgs engines), `Atgne` (native DuckDuckGo/Mojeek/Startpage), `searxng` (your own instance — see [`searxng:`](#searxng)) or `atgne-dark` (the `.onion` indexes through Tor — see [`dark:`](#dark)). |
+| `fallback` | list/str | *(ddgs default chain)* | Explicit fallback order, e.g. `[google, serper, brave]`. Replaces the built-in chain; also feeds `--resilient`. Under `method: Atgne` ddgs-only names are skipped; under `method: searxng` only configured API providers are appended (the instance is the primary target); under `method: atgne-dark` clearnet scraping names are dropped with a warning and only configured API providers are appended. |
 | `timeout` | int | `10` | Per-attempt timeout (seconds). |
 | `retries` | int | `2` | Retries per backend. |
 | `delay` | float | `0.0` | Delay between requests (seconds). |
@@ -200,6 +200,33 @@ Unknown keys and non-string values are rejected at load time, like every
 other section. The URL itself is validated lazily, because it may come from
 the environment rather than the file.
 
+### `dark:`
+
+Settings for `search.method: atgne-dark` / `-m atgne-dark`. The section is
+optional: with nothing configured AtDork looks for a local Tor on
+`127.0.0.1:9050`. It is only read when the method is `atgne-dark`.
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `proxy` | str | *(unset)* | SOCKS proxy for the onion services, e.g. `socks5h://127.0.0.1:9050`. Override order: `--proxy socks5h://…` > this key > `ATDORK_TOR_PROXY` > the default address when its port is listening. |
+| `engines` | str | `ahmia,torch,excavator` | What `--backend auto` means. Comma-separated tokens; any token is a valid `--backend` value too. |
+| `timeout` | int | *(unset = `search.timeout`)* | Per-request timeout for dark queries (seconds). Tor circuits are slow — a higher value is usually right. |
+
+```yaml
+dark:
+  proxy: "socks5h://127.0.0.1:9050"
+  engines: "ahmia,torch"
+  timeout: 30
+```
+
+An HTTP proxy here is not a mistake AtDork silently accepts: `.onion`
+links cannot be resolved through it. If a local Tor is listening AtDork
+uses Tor instead (logged at `--verbose`); otherwise it fails before the
+first request and names every way to point at a real SOCKS proxy.
+
+Unknown keys and non-string/non-int values are rejected at load time, like
+every other section.
+
 ### `workflows`
 
 Reserved for the workflow engine (sequential multi-step runs). Accepted and
@@ -264,6 +291,7 @@ instance URL, which is read directly rather than through `ATDORK_<KEY>`:
 ```bash
 export SEARXNG_URL=http://localhost:8888     # or ATDORK_SEARXNG_URL
 atdork -m searxng -q "..."                   # --searxng-url still wins
+atdork -m atgne-dark -q "..."                # dark.proxy / ATDORK_TOR_PROXY / --proxy socks5h://… still wins
 ```
 
 ---

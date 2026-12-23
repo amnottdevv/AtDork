@@ -1,6 +1,6 @@
 # Engines & Providers
 
-AtDork searches through three kinds of engines:
+AtDork searches through these kinds of engines:
 
 1. **Built-in `ddgs` engines** — provided by the `ddgs` library, no account
    needed (`-m ddgs`, default). Includes Google, Bing, Brave, Wikipedia, ...
@@ -10,7 +10,11 @@ AtDork searches through three kinds of engines:
 3. **SearXNG** — your own self-hosted metasearch instance (`-m searxng`),
    reached through its JSON API. One stable target you control; the engines
    behind it are SearXNG's business, not AtDork's.
-4. **Third-party API providers** — official paid/free search APIs
+4. **Dark-web engines** — five `.onion` indexes reached through Tor
+   (`-m atgne-dark`): Ahmia, Torch, Excavator, DuckDuckGo's onion endpoint
+   and Haystak. Separate method because the transport is a requirement, not
+   a preference.
+5. **Third-party API providers** — official paid/free search APIs
    (**Serper.dev**, **SerpApi**, **Brave Search API**), configured under
    `engines:` in `atdork.yml`. Deterministic results, higher reliability, but
    they consume your API credits.
@@ -314,6 +318,136 @@ atdork engines capabilities                 # includes the searxng row
 
 ---
 
+## Dark-web engines (`-m atgne-dark`)
+
+The other side of the same coin: `-m Atgne` scrapes the clearnet, `-m
+atgne-dark` queries the **.onion indexes** through Tor. It is a separate
+family rather than five more `-m Atgne` backends, because the transport is a
+hard requirement there — four of the five engines are onion services, so a
+query without a Tor SOCKS proxy is a configuration error, not a slow request.
+
+```bash
+# Tor must be listening on 127.0.0.1:9050 (or say where it is — see below)
+atdork -m atgne-dark -q "privacy"                  # auto: ahmia, torch, excavator
+atdork -m atgne-dark --backend torch -q "privacy"  # one engine
+atdork -m atgne-dark --backend ahmia,excavator -q "privacy"
+```
+
+### The engines
+
+| `--backend` token | Aliases | Tor | Endpoint | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| `ahmia` | — | no (clearnet index) | `ahmia.fi/search/` | Reads its hidden anti-bot field first; every href is a `/search/redirect` wrapper that AtDork unwraps to the real onion URL. Filters its own blacklist. |
+| `torch` | — | yes | `…torchdeedp…onion/search` | Parameter is `query`, not `q` (`/search?q=` answers 404). No pagination. |
+| `excavator` | — | yes | `…excavator…onion/search` | Paginates (`&page=N`); sponsored rows (`listing-item--ad`) are dropped, and the real URL comes from the listing's URL block rather than its `/go.php?id=` tracker. |
+| `duckduckgo-onion` | `ddgonion`, `ddg-onion`, `duckduckgo onion` | yes | `…duckduckgogg…onion/html/` | **DuckDuckGo's clearnet index served over Tor** — it buys an anonymous *query*, not .onion coverage. `kl` (region) and `df` (date) work; safe search does not. |
+| `haystack` | `haystak` | yes | `…haystak…onion/` | Implemented, currently answering Tor error 4 ("host unreachable"). See [Troubleshooting](troubleshooting.md#19-haystackhaystak-does-not-answer). |
+
+`--backend` accepts a comma list, a `profiles:` name, or `auto`. Names are
+case-insensitive and spaces count as `-`, so `--backend "duckduckgo onion"`
+and `--backend DDG-Onion` are the same engine.
+
+### Which engines `auto` runs
+
+`auto` fans out over **ahmia, torch and excavator** — the three confirmed
+reachable, merged by how many of them returned each URL (the same agreement
+ranking `-m Atgne` uses). The other two are opt-in:
+
+* `duckduckgo-onion` serves the clearnet index, so it adds no dark-web
+  coverage — it is there for query anonymity;
+* `haystack` does not answer, so including it in `auto` would put a timeout
+  on every query.
+
+Set your own default with `dark.engines` in `atdork.yml`:
+
+```yaml
+dark:
+  engines: ahmia,torch      # what `auto` means for you
+```
+
+### Tor: where the proxy comes from
+
+Resolution order, decided **before** the first request:
+
+| Order | Source |
+| :--- | :--- |
+| 1 | `--proxy socks5h://…` (a comma list keeps its SOCKS entry) |
+| 2 | `dark.proxy` in `atdork.yml` |
+| 3 | `ATDORK_TOR_PROXY` |
+| 4 | Tor's default `socks5h://127.0.0.1:9050`, if that port is listening |
+
+An HTTP proxy cannot open `.onion` links. If one is configured and a local
+Tor *is* listening, AtDork uses Tor for the query and says so at `--verbose`;
+if nothing can reach the onion network, it fails before sending anything:
+
+```text
+Error: Atgne/dark: no Tor SOCKS proxy available — start Tor so 127.0.0.1:9050
+is listening, pass --tor, set `dark.proxy` in atdork.yml, or export
+ATDORK_TOR_PROXY=socks5h://127.0.0.1:9050.
+```
+
+`--tor` is the short way to ask for it (it is added to the proxy pool by
+`core/proxy_manager.py`, so the rest of AtDork rotates through it too).
+
+An **ahmia-only** query needs no Tor at all: the index is served from the
+clearnet, and the failure above is not raised for it.
+
+### Parameter support
+
+None of these indexes offer safe search or a date filter — the capability
+matrix says so and AtDork warns instead of pretending the flag was applied:
+
+```bash
+atdork engines capabilities
+```
+
+| Engine | region | safesearch | timelimit | pagination |
+| :--- | :---: | :---: | :---: | :---: |
+| ahmia | no | no | no | no |
+| torch | no | no | no | no |
+| excavator | no | no | no | yes |
+| duckduckgo-onion | yes | no | yes | no |
+| haystack | no | no | no | no |
+
+`--region`/`--timelimit` still travel with the request (harmless when
+ignored); `--safesearch on` produces:
+
+```text
+[warnings] Atgne/dark/torch: safesearch='on' is not supported by this engine
+and was ignored — results are not filtered by it. This dark-web engine cannot
+apply the filter — use -m ddgs or -m Atgne if you need it.
+```
+
+### Health
+
+```bash
+atdork engines status -e torch -e ahmia --timeout 40
+atdork engines capabilities        # dark rows are included
+```
+
+Dark engines are probed **only when named**: a health check must not depend
+on Tor being up. Their rows use the same statuses as the rest, plus one
+meaning-specific case — `unconfigured` here means *Tor is missing*, not that
+the engine is broken.
+
+| Status | Meaning |
+| :--- | :--- |
+| `ok` | Answered and returned results. |
+| `unconfigured` | No Tor SOCKS proxy reachable (or an unusable `dark.proxy`). |
+| `network` | The onion host did not answer (down, or Tor error 4). |
+| `blocked` | An anti-bot page (DuckDuckGo serves HTTP 202 with a challenge). |
+
+### Content
+
+These indexes are unfiltered by design: a query as innocent as `forum` will
+return adult and illegal material, and AtDork will print it. Use
+`--no-snippet` to keep titles and URLs only, keep `max_results` small while
+exploring, and remember that Ahmia — unlike Excavator — applies a blacklist
+of its own. Nothing in AtDork moderates, downloads or follows what a result
+points at; it only reports the link.
+
+---
+
 ## API providers
 
 Add them under `engines:` in `atdork.yml` (see
@@ -472,6 +606,10 @@ What happens on **provider errors**:
 | `Authentication failed: ...` | Key invalid/rotated — regenerate and update the env var. |
 | `unknown provider 'x' (supported: brave, serpapi, serper)` | `provider:` / engine name typo in `engines:`. |
 | Brave results stop at 20 | Free-tier per-request cap (`count ≤ 20`); paginate via `offset` option or use another provider for larger `max_results`. |
+| `Atgne/dark: no Tor SOCKS proxy available` | Nothing can reach the onion network — see [Troubleshooting](troubleshooting.md#18-atgnedark-no-tor-socks-proxy-available). |
+| `Atgne/dark/haystack: host unreachable` | Haystak is not answering over Tor — see [Troubleshooting](troubleshooting.md#19-haystackhaystak-does-not-answer). |
+| `Atgne/dark/duckduckgo-onion: blocked` (HTTP 202) | DuckDuckGo's anti-bot challenge — see [Troubleshooting](troubleshooting.md#20-duckduckgo-onion-answers-http-202). |
+| `backend 'bing' is not supported by -m atgne-dark` | The dark family implements five indexes only; supported list is printed with the error. |
 
 **Keys never appear in logs**: requests/responses are passed through the
 redactor (`api_key=***`, `***last4`, masked URL credentials), so it is safe to

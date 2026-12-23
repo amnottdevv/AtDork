@@ -176,3 +176,79 @@ See [Docker](docker.md) for volumes, bind mounts, and compose examples.
     * Read the instance's own log; the warning names the engines that did not answer.
     * Pick engines that work from your IP: `atdork -m searxng --backend mojeek,brave -q "..."`.
     * A response where *every* upstream is dead with zero results fails on purpose — that is not "this query has no hits".
+
+## 18. Atgne/dark: "no Tor SOCKS proxy available"
+
+* **Symptom:** `-m atgne-dark` exits before sending anything:
+
+  ```
+  Error: Atgne/dark: no Tor SOCKS proxy available — start Tor so 127.0.0.1:9050
+  is listening, pass --tor, set `dark.proxy` in atdork.yml, or export
+  ATDORK_TOR_PROXY=socks5h://127.0.0.1:9050.
+  ```
+* **Cause:** Four of the five dark engines are `.onion` services. An HTTP
+  proxy cannot resolve them, so AtDork refuses to pretend the query would work.
+  Resolution order: `--proxy socks5h://…` → `dark.proxy` → `ATDORK_TOR_PROXY`
+  → the default `socks5h://127.0.0.1:9050` when that port is listening.
+* **Mitigation Actions:**
+    * Start Tor and confirm the port: `ss -ltn | grep 9050`, then
+      `systemctl start tor` (or start the daemon your distribution uses).
+    * Or point at an existing SOCKS endpoint:
+      `atdork -m atgne-dark --tor -q "..."`, `--proxy socks5h://127.0.0.1:9050`,
+      `dark.proxy` in `atdork.yml`, or `ATDORK_TOR_PROXY=socks5h://127.0.0.1:9050`.
+    * If you configured an **HTTP** proxy and a local Tor *is* listening, AtDork
+      uses Tor for the query and says so at `--verbose` — `.onion` names are
+      never resolved through the HTTP proxy.
+    * `--backend ahmia` alone needs no Tor: Ahmia's index is served from the
+      clearnet. Use it to check that the rest of your pipeline works.
+    * `atdork engines status -e torch` reports `unconfigured` (not `network`)
+      when no Tor is reachable — that is the transport missing, not the engine.
+
+## 19. Haystack/Haystak does not answer
+
+* **Symptom:** `Atgne/dark/haystack: host unreachable`, or
+  `engines status -e haystack` → `network`, even though Tor itself works.
+* **Cause:** The Haystak onion service is not accepting connections (Tor
+  error 4: host unreachable). This is the endpoint's state, not AtDork's
+  parser — the engine is implemented and its HTML is parsed by the same code
+  as the others.
+* **Mitigation Actions:**
+    * Leave it out of the query: `auto` runs `ahmia,torch,excavator` for this
+      reason. `haystack`/`haystak` is opt-in via `--backend`.
+    * Check your own Tor path first with a known-good engine
+      (`-m atgne-dark --backend ahmia,torch`) so you can tell "my Tor is
+      broken" apart from "Haystak is down".
+    * Retry later; onion services of this age come and go.
+
+## 20. DuckDuckGo onion answers HTTP 202
+
+* **Symptom:** `Atgne/dark/duckduckgo-onion: blocked` (or
+  `engines status -e duckduckgo-onion` → `blocked`), often intermittently —
+  one run works, the next does not.
+* **Cause:** The DuckDuckGo onion endpoint serves its anti-bot challenge with
+  HTTP 202 instead of the HTML results page. From data-centre egress it is
+  the common answer; it is not a parse failure.
+* **Mitigation Actions:**
+    * Treat `blocked` as a normal status: the query is reported as blocked and
+      the other dark engines still answer (`auto` includes this one only when
+      you name it).
+    * Retry later, or from a different exit — Tor circuits differ per run.
+    * This engine carries DuckDuckGo's **clearnet** index over Tor: it buys
+      query anonymity, not `.onion` coverage. For dark-web results use
+      `ahmia`, `torch` and `excavator`.
+    * `kl` (region) and `df` (date) are honoured; safe search is not — the
+      capability matrix says so and AtDork warns instead of pretending.
+
+## 21. Atgne/dark: "backend 'bing' is not supported"
+
+* **Symptom:** `-m atgne-dark --backend bing` (or `google`, `mojeek`, …)
+  exits with code 2 and prints the supported list.
+* **Cause:** The dark family implements exactly five indexes. Names are
+  validated before the first request so a typo cannot turn into an empty run.
+* **Mitigation Actions:**
+    * Use a dark token: `ahmia`, `torch`, `excavator`, `duckduckgo-onion`
+      (aliases `ddgonion`, `ddg-onion`, `duckduckgo onion`), `haystack`
+      (alias `haystak`), or `auto`.
+    * For clearnet engines use `-m Atgne` / `-m ddgs`; for a self-hosted
+      instance `-m searxng`. Names are case-insensitive and spaces count as
+      `-`, so `--backend DDG-Onion` is valid.

@@ -12,7 +12,7 @@ Unlike conventional dorking scripts that easily trigger captchas and face IP ban
 
 - **Blazing Fast Parallelism** – Highly optimized multi-threaded processing with configurable concurrency limits.
 - **Multi-Engine Aggregator** – Queries DuckDuckGo, Google, Bing, Startpage, Yandex, Yahoo, and more.
-- **Native Atgne Engine** – `-m Atgne` runs AtDork's own `primp` + `lxml` scrapers for DuckDuckGo, Mojeek and Startpage; `-m ddgs` keeps the full ddgs engine set; `-m searxng` talks to your own self-hosted SearXNG instance.
+- **Native Atgne Engine** – `-m Atgne` runs AtDork's own `primp` + `lxml` scrapers for DuckDuckGo, Mojeek and Startpage; `-m ddgs` keeps the full ddgs engine set; `-m searxng` talks to your own self-hosted SearXNG instance; `-m atgne-dark` queries five `.onion` indexes (Ahmia, Torch, Excavator, DuckDuckGo-onion, Haystak) through Tor.
 - **Ironclad Anonymity** – Native Tor integration, persistent proxy rotation pools, and `--ip-guard` to prevent identity leaks.
 - **Intelligent Resilience** – Built-in circuit breakers, adaptive jitter delays, and error classification algorithms.
 - **Seamless Pipelines** – Directly pipe discovered endpoints into vulnerability scanners like `wpscan` or `sqlmap`.

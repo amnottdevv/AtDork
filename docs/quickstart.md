@@ -24,13 +24,16 @@ atdork -q "inurl:admin" -m Atgne                    # native: DDG, Mojeek, Start
 atdork -q "inurl:admin" -m Atgne --backend mojeek   # one native engine
 atdork -q "inurl:admin" -m ddgs --backend bing      # full ddgs engine set
 atdork -q "inurl:admin" -m searxng --searxng-url http://localhost:8888
+atdork -q "forum" -m atgne-dark --tor               # .onion indexes, through Tor
 ```
 
 Atgne rejects engines it does not implement (`bing`, `google`, ...) with a
 clear `-m ddgs` hint instead of returning empty results. `-m searxng` needs
-an instance URL (see [Engines & Providers](engines.md#searxng-backend--m-searxng))
+an instance URL (see [Engines & Providers](engines.md#searxng-backend-m-searxng))
 and accepts any engine name, because those are the instance's own upstream
-engines.
+engines. `-m atgne-dark` needs a Tor SOCKS proxy (`--tor`, or a local Tor on
+`127.0.0.1:9050`) and accepts only its five `.onion` indexes — see
+[Engines & Providers](engines.md#dark-web-engines-m-atgne-dark).
 
 ## 2. Storing Extracted Data to Disk
 
