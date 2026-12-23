@@ -1,9 +1,44 @@
 #!/usr/bin/env python3
 """
 Atdork - Professional OSINT Tool
-Version : 1.4.2
+Version : 1.4.3
 Author  : alzzmarket
 GitHub  : github.com/amnottdevv/atdork
+
+Changelog (1.4.3):
+  - Dark-web engine family: `-m atgne-dark` queries five `.onion` indexes
+    through Tor, one module per engine under core/atgne/dark/:
+      * `ahmia` — clearnet index; reads its hidden anti-bot field before
+        every search and unwraps each `/search/redirect?...&redirect_url=`
+        href to the real onion URL. Needs no Tor.
+      * `torch` — parameter is `query` (`/search?q=` answers 404), no paging.
+      * `excavator` — paginates with `&page=N`, drops sponsored rows and
+        takes the real URL from the listing block, not its tracker.
+      * `duckduckgo-onion` (aliases `ddgonion`, `ddg-onion`,
+        `duckduckgo onion`) — DuckDuckGo's clearnet index served over Tor:
+        an anonymous query, not .onion coverage. `kl`/`df` honoured.
+      * `haystack` (alias `haystak`) — implemented; the endpoint currently
+        answers Tor error 4, so it stays out of `auto`.
+      * `--backend auto` = ahmia + torch + excavator, merged by how many
+        engines returned each URL (agreement ranking). ddg-onion and
+        haystack are opt-in, documented why.
+      * Tor resolution: `--proxy socks5h://...` > `dark.proxy` >
+        `ATDORK_TOR_PROXY` > a listening `socks5h://127.0.0.1:9050`. An
+        HTTP proxy plus a local Tor uses Tor (logged at info); an HTTP
+        proxy with nothing to fall back to fails before the first request
+        and names `--tor`/`--proxy socks5h://...`.
+      * Config section `dark:` (`proxy`, `engines`, `timeout`);
+        `-m atgne-dark` accepted by config, scanner, workflow, `watch`
+        and `engines status|capabilities`. Dark engines are probed only
+        when named, so a health check never depends on Tor.
+      * ddgs is never imported on this path (meta_path guard test);
+        `ddgs>=7.0` remains installed for `-m ddgs`.
+      * Fixtures: `tests/fixtures/atgne_dark/*.html` + `.expected.json`
+        built from live captures and sanitised; `ATGNE_UPDATE_FIXTURES=1`
+        regenerates the expectations.
+  - Docs: engines.md "Dark-web engines (`-m atgne-dark`)" with the engine,
+    Tor-resolution, capability and status tables plus a content warning;
+    troubleshooting 18-21; CLI reference and configuration `dark:`.
 
 Changelog (1.4.2):
   - Atgne hardening (all `-m Atgne`, `-m ddgs` unchanged):
@@ -242,7 +277,7 @@ from core.plugins import (
     run_plugin,
 )
 
-VERSION = "1.4.2"
+VERSION = "1.4.3"
 
 console = Console()
 logger = logging.getLogger("atdork")

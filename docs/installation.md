@@ -76,7 +76,7 @@ atdork --version
 **Expected output:**
 
 ```text
-atdork 1.4.2
+atdork 1.4.3
 ```
 
 Verify the database connection as well:
