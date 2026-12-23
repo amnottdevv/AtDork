@@ -32,7 +32,9 @@ MAX_PAGES = 10
 #: Kept as a module constant so tests can zero it.
 PAGE_DELAY_SECONDS = 0.3
 
-_ERROR_PRIORITY = {
+#: Which failure to report when every engine in a fan-out failed.  Blocked
+#: and rate-limit beat parse/network noise because they say what to *do*.
+ERROR_PRIORITY = {
     "blocked": 0,
     "rate_limit": 1,
     "network": 2,
@@ -197,8 +199,8 @@ def search_engine(
     )
 
 
-def _merge(results_by_engine: List[List[Dict[str, str]]],
-           max_results: int) -> List[Dict[str, str]]:
+def merge_by_agreement(results_by_engine: List[List[Dict[str, str]]],
+                       max_results: int) -> List[Dict[str, str]]:
     """Dedupe by URL and rank by how many engines returned it."""
     merged: Dict[str, Dict[str, object]] = {}
     for engine_index, results in enumerate(results_by_engine):
@@ -292,7 +294,7 @@ def search_auto(
                     "network", f"Atgne/{engine_name}: {type(exc).__name__}: {exc}"
                 )))
 
-    merged = _merge([r or [] for r in outcomes], max_results)
+    merged = merge_by_agreement([r or [] for r in outcomes], max_results)
     if merged:
         return merged
 
@@ -300,7 +302,7 @@ def search_auto(
         # Prefer blocked/rate-limit over parse/network noise, then keep engine
         # order so the message is deterministic.
         errors.sort(key=lambda item: (
-            _ERROR_PRIORITY.get(item[1].kind, 9), item[0]
+            ERROR_PRIORITY.get(item[1].kind, 9), item[0]
         ))
         raise errors[0][1]
     return []

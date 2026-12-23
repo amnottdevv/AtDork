@@ -1,0 +1,25 @@
+{
+  "error": null,
+  "results": [
+    {
+      "body": "Neutral fixture description, replaced before committing.",
+      "href": "http://fixture010aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion/",
+      "title": "Example result 1 — haystack"
+    },
+    {
+      "body": "Neutral fixture description, replaced before committing.",
+      "href": "http://fixture011aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion/",
+      "title": "Example result 2 — haystack"
+    },
+    {
+      "body": "Neutral fixture description, replaced before committing.",
+      "href": "http://fixture012aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion/",
+      "title": "Example result 3 — haystack"
+    },
+    {
+      "body": "Neutral fixture description, replaced before committing.",
+      "href": "http://fixture013aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion/",
+      "title": "Example result 4 — haystack"
+    }
+  ]
+}

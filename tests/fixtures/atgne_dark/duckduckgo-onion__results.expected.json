@@ -1,0 +1,55 @@
+{
+  "error": null,
+  "results": [
+    {
+      "body": "Neutral fixture description, replaced before committing.",
+      "href": "https://example.test/1",
+      "title": "Example result 1 — duckduckgo-onion"
+    },
+    {
+      "body": "Neutral fixture description, replaced before committing.",
+      "href": "https://example.test/2",
+      "title": "Example result 2 — duckduckgo-onion"
+    },
+    {
+      "body": "Neutral fixture description, replaced before committing.",
+      "href": "https://example.test/3",
+      "title": "Example result 3 — duckduckgo-onion"
+    },
+    {
+      "body": "Neutral fixture description, replaced before committing.",
+      "href": "https://example.test/4",
+      "title": "Example result 4 — duckduckgo-onion"
+    },
+    {
+      "body": "Neutral fixture description, replaced before committing.",
+      "href": "https://example.test/5",
+      "title": "Example result 5 — duckduckgo-onion"
+    },
+    {
+      "body": "Neutral fixture description, replaced before committing.",
+      "href": "https://example.test/6",
+      "title": "Example result 6 — duckduckgo-onion"
+    },
+    {
+      "body": "Neutral fixture description, replaced before committing.",
+      "href": "https://example.test/7",
+      "title": "Example result 7 — duckduckgo-onion"
+    },
+    {
+      "body": "Neutral fixture description, replaced before committing.",
+      "href": "https://example.test/8",
+      "title": "Example result 8 — duckduckgo-onion"
+    },
+    {
+      "body": "Neutral fixture description, replaced before committing.",
+      "href": "https://example.test/9",
+      "title": "Example result 9 — duckduckgo-onion"
+    },
+    {
+      "body": "Neutral fixture description, replaced before committing.",
+      "href": "https://example.test/10",
+      "title": "Example result 10 — duckduckgo-onion"
+    }
+  ]
+}

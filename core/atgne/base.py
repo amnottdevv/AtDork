@@ -63,10 +63,27 @@ def _redirect_target(url: str) -> str:
     host = (parsed.hostname or "").lower()
     query = parse_qs(parsed.query)
 
-    if host.endswith("duckduckgo.com") and parsed.path.rstrip("/") in ("/l", "/l/"):
+    # DuckDuckGo's /l/?uddg= wrapper.  Matched on the *path and parameter*
+    # rather than the host because the onion service serves the very same
+    # wrapper from its own hostname, where ``host`` is a .onion address.
+    if parsed.path.rstrip("/") in ("/l", "/l/"):
         target = query.get("uddg")
         if target:
             return target[0]
+
+    # Ahmia wraps every result in /search/redirect?...&redirect_url=<onion>.
+    # The value is cut out of the raw query string rather than handed to
+    # parse_qs, which would turn a literal "+" in the target into a space
+    # ("+" stays meaningful inside a URL).  A target that itself contains a
+    # raw "&" is still truncated — engines percent-encode those as %26.
+    if host.endswith("ahmia.fi") and parsed.path.rstrip("/").endswith(
+        "/search/redirect"
+    ):
+        marker = "redirect_url="
+        raw_query = parsed.query
+        if marker in raw_query:
+            value = raw_query.split(marker, 1)[1]
+            return unquote(value.split("&", 1)[0])
 
     if (host == "google.com" or host.endswith(".google.com")) and parsed.path == "/url":
         target = query.get("q") or query.get("url")
@@ -256,6 +273,15 @@ class BaseEngine:
     supports_timelimit: bool = True
     supports_pagination: bool = True
 
+    #: How this engine names itself in messages and warning codes.  The
+    #: defaults reproduce the original ``Atgne/<name>`` / ``atgne-<name>``
+    #: strings exactly; a different engine family (``atgne-dark``) overrides
+    #: both so a shared parser never mislabels whose error it is.
+    message_prefix: str = "Atgne"
+    code_prefix: str = "atgne"
+    #: Shown when a filter the caller asked for cannot be applied here.
+    dropped_hint: str = "Pick a backend that supports it, or use -m ddgs."
+
     @staticmethod
     def _parser() -> Any:
         # lxml parsers are stateful and not safe to share across threads.
@@ -307,10 +333,11 @@ class BaseEngine:
         for option in dropped:
             name = option.split("=", 1)[0]
             emit_warning(
-                f"Atgne/{self.name}: {option} is not supported by this engine "
-                "and was ignored — results are not filtered by it.",
-                hint="Pick a backend that supports it, or use -m ddgs.",
-                code=f"atgne-{self.name}-{name}",
+                f"{self.message_prefix}/{self.name}: {option} is not "
+                "supported by this engine and was ignored — results are not "
+                "filtered by it.",
+                hint=self.dropped_hint,
+                code=f"{self.code_prefix}-{self.name}-{name}",
                 once=True,
             )
 
@@ -369,27 +396,28 @@ class BaseEngine:
         return self.post_process(self.extract_results(response.text or ""))
 
     def extract_results(self, text: str) -> List[Dict[str, str]]:
+        tag = f"{self.message_prefix}/{self.name}"
         if not text.strip():
-            raise ProviderError("parse", f"Atgne/{self.name}: empty response")
+            raise ProviderError("parse", f"{tag}: empty response")
         lowered = text.lower()
         if any(marker in lowered for marker in self.challenge_markers):
             raise ProviderError(
                 "blocked",
-                f"Atgne/{self.name}: anti-bot challenge page "
+                f"{tag}: anti-bot challenge page "
                 "(change IP/proxy or retry later)",
             )
         try:
             tree = lxml_html.fromstring(text, parser=self._parser())
         except (ParserError, ValueError) as exc:
             raise ProviderError(
-                "parse", f"Atgne/{self.name}: invalid HTML ({exc})"
+                "parse", f"{tag}: invalid HTML ({exc})"
             ) from None
 
         items = tree.xpath(self.items_xpath)
         if not items:
             # A valid page with no result nodes is a legitimate empty result
             # (query without hits) — not a parse failure.
-            logger.debug("Atgne/%s: no result nodes in response", self.name)
+            logger.debug("%s: no result nodes in response", tag)
             return []
 
         results: List[Dict[str, str]] = []
