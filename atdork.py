@@ -346,14 +346,20 @@ def build_parser():
                              "mojeek, startpage, wikipedia, ... — or an API engine configured "
                              "under engines: in atdork.yml (serper, serpapi, brave), or a "
                              "chain name from profiles:. With -m Atgne only "
-                             "duckduckgo/mojeek/startpage (+ API engines) are valid.")
+                             "duckduckgo/mojeek/startpage (+ API engines) are valid; "
+                             "with -m atgne-dark only ahmia/torch/excavator/"
+                             "duckduckgo-onion/haystack.")
     parser.add_argument("-m", "--method", type=str.lower,
-                        choices=["ddgs", "atgne", "searxng"], default="ddgs",
+                        choices=["ddgs", "atgne", "searxng", "atgne-dark"],
+                        default="ddgs",
                         help="Search implementation: ddgs (default, every ddgs "
                              "engine), Atgne (native primp+lxml: duckduckgo, "
-                             "mojeek, startpage) or searxng (your own "
-                             "self-hosted SearXNG instance). Unsupported "
-                             "--backend values fail fast with a -m ddgs hint.")
+                             "mojeek, startpage), searxng (your own "
+                             "self-hosted SearXNG instance) or atgne-dark "
+                             "(dark-web indexes over Tor: ahmia, torch, "
+                             "excavator, duckduckgo-onion, haystack). "
+                             "Unsupported --backend values fail fast with a "
+                             "-m ddgs hint.")
     parser.add_argument("--searxng-url", metavar="URL", default=None,
                         help="SearXNG instance for -m searxng "
                              "(overrides searxng.url / SEARXNG_URL).")
@@ -367,7 +373,9 @@ def build_parser():
     # Proxy
     parser.add_argument("--proxy", type=str, help="Proxy URL (comma-separated).")
     parser.add_argument("--proxy-file", type=str)
-    parser.add_argument("--tor", action="store_true", help="Use Tor SOCKS5.")
+    parser.add_argument("--tor", action="store_true",
+                        help="Use Tor SOCKS5 (auto-detected on 127.0.0.1:9050; "
+                             "required for the .onion engines of -m atgne-dark).")
     parser.add_argument("--proxy-cooldown", type=int, default=60)
     parser.add_argument("--strict", action="store_true", help="Do not fallback to direct.")
     parser.add_argument("--max-failures", type=int, default=3)
@@ -999,10 +1007,10 @@ def cli_mode(args):
 
     args.max_results = max(1, min(100, args.max_results))
     args.method = str(getattr(args, "method", "ddgs") or "ddgs").strip().lower()
-    if args.method not in ("ddgs", "atgne", "searxng"):
+    if args.method not in ("ddgs", "atgne", "searxng", "atgne-dark"):
         console.print(
             f"[red]Error: unknown search method {args.method!r} "
-            "(supported: ddgs, Atgne, searxng).[/red]"
+            "(supported: ddgs, Atgne, searxng, atgne-dark).[/red]"
         )
         sys.exit(2)
 
@@ -1040,6 +1048,32 @@ def cli_mode(args):
         try:
             validate_searxng(
                 args.backend, profiles=get_setting("profiles") or {}
+            )
+        except ProviderError as exc:
+            console.print(f"[red]Error: {exc}[/red]")
+            sys.exit(2)
+
+    # Same fail-fast for the dark family: the engine list is validated before
+    # the database opens, and so is the transport — four of the five engines
+    # are .onion services, so a query without a Tor SOCKS path would fail
+    # one-by-one inside the search loop instead of saying what to do.
+    if args.method == "atgne-dark":
+        from core.atgne.dark import validate_backend as validate_dark
+        from core.atgne.dark.registry import ENGINE_CLASSES as DARK_CLASSES
+        from core.atgne.dark.tor import resolve_proxy as resolve_dark_proxy
+        from core.providers import ProviderError
+
+        try:
+            names = validate_dark(
+                args.backend, profiles=get_setting("profiles") or {}
+            )
+            needs_tor = any(
+                DARK_CLASSES[name].requires_tor for name in names
+            )
+            resolve_dark_proxy(
+                getattr(args, "proxy", None),
+                tor_flag=bool(getattr(args, "tor", False)),
+                required=needs_tor,
             )
         except ProviderError as exc:
             console.print(f"[red]Error: {exc}[/red]")
@@ -2371,9 +2405,9 @@ def _watch_add_search_flags(parser) -> None:
     """Search flags shared by `watch add` and `watch run`."""
     parser.add_argument("--backend", help="Search backend for this watch.")
     parser.add_argument("-m", "--method", type=str.lower,
-                        choices=["ddgs", "atgne", "searxng"],
-                        help="Search method for this watch (ddgs, Atgne or "
-                             "searxng).")
+                        choices=["ddgs", "atgne", "searxng", "atgne-dark"],
+                        help="Search method for this watch (ddgs, Atgne, "
+                             "searxng or atgne-dark).")
     parser.add_argument("--max-results", type=int, dest="max_results",
                         help="Results per dork.")
     parser.add_argument("--timeout", type=int, help="Request timeout (seconds).")
@@ -2891,6 +2925,10 @@ def _render_engine_report(report: Dict[str, Any]) -> None:
 def engines_cli(argv: List[str], workspace=None) -> int:
     """`atdork engines status|capabilities` — probe the native endpoints."""
     from core.atgne import AVAILABLE_ENGINES
+    from core.atgne.dark.registry import (
+        AVAILABLE_DARK_ENGINES,
+        normalize_name as normalize_dark_name,
+    )
     from core.atgne.status import (
         DEFAULT_QUERY,
         UNHEALTHY,
@@ -2903,7 +2941,11 @@ def engines_cli(argv: List[str], workspace=None) -> int:
     from core.searxng import is_configured as searxng_is_configured
 
     #: Everything `engines status` knows how to probe.
-    PROBE_TARGETS = (*AVAILABLE_ENGINES, "searxng")
+    PROBE_TARGETS = (
+        *AVAILABLE_ENGINES,
+        "searxng",
+        *AVAILABLE_DARK_ENGINES,
+    )
 
     parser = argparse.ArgumentParser(
         prog="atdork engines",
@@ -2911,7 +2953,9 @@ def engines_cli(argv: List[str], workspace=None) -> int:
                     "short query per engine and records latency, HTTP status "
                     "and whether an anti-bot challenge was served — the three "
                     "Atgne scrapers plus a SearXNG instance when one is "
-                    "configured.",
+                    "configured. Dark-web engines (ahmia, torch, ...) are "
+                    "probed only when named with -e, because they need a "
+                    "running Tor.",
     )
     sub = parser.add_subparsers(dest="command")
 
@@ -2926,7 +2970,8 @@ def engines_cli(argv: List[str], workspace=None) -> int:
     p_status.add_argument("--query", default=DEFAULT_QUERY, metavar="Q",
                           help=f"Probe query (default: {DEFAULT_QUERY!r}).")
     p_status.add_argument("--timeout", type=int, default=10,
-                          help="Per-request timeout in seconds (default 10).")
+                          help="Per-request timeout in seconds (default 10; "
+                               "dark-web engines over Tor usually need 30+).")
     p_status.add_argument("--proxy", default=None, metavar="URL",
                           help="Route the probe through this proxy.")
     p_status.add_argument("--offline", action="store_true",
@@ -2950,6 +2995,7 @@ def engines_cli(argv: List[str], workspace=None) -> int:
 
     try:
         if args.command == "capabilities":
+            from core.atgne.dark import capabilities as dark_capabilities
             from core.atgne.search import ENGINE_CLASSES
             from core.searxng import capabilities as searxng_capabilities
 
@@ -2959,10 +3005,12 @@ def engines_cli(argv: List[str], workspace=None) -> int:
                 if name in ENGINE_CLASSES
             }
             matrix["searxng"] = searxng_capabilities()
+            matrix.update(dark_capabilities())
             if getattr(args, "as_json", False):
                 console.print_json(json.dumps(matrix))
                 return 0
-            table = Table(title="Search parameter support (-m Atgne / -m searxng)",
+            table = Table(title="Search parameter support "
+                                "(-m Atgne / -m searxng / -m atgne-dark)",
                           title_style="bold cyan", show_lines=False)
             table.add_column("Engine", style="cyan", no_wrap=True)
             for option in ("region", "safesearch", "timelimit", "pagination"):
@@ -2979,9 +3027,10 @@ def engines_cli(argv: List[str], workspace=None) -> int:
             console.print(table)
             console.print(
                 "[dim]A 'no' means the endpoint ignores that flag — "
-                "-m Atgne and -m searxng warn instead of pretending it was "
-                "applied. searxng maps region to its language parameter "
-                "(no country filter).[/dim]"
+                "-m Atgne, -m searxng and -m atgne-dark warn instead of "
+                "pretending it was applied. searxng maps region to its "
+                "language parameter (no country filter), and no dark-web "
+                "index offers safe-search at all.[/dim]"
             )
             return 0
 
@@ -3000,8 +3049,12 @@ def engines_cli(argv: List[str], workspace=None) -> int:
                 return 1
         else:
             if args.engines:
-                names = [str(n).strip().lower() for n in args.engines
-                         if str(n).strip()]
+                # Dark names accept their aliases too (ddgonion, haystak,
+                # "duckduckgo onion"); everything else passes through as typed.
+                names = [
+                    normalize_dark_name(str(n).strip().lower())
+                    for n in args.engines if str(n).strip()
+                ]
                 unknown = [n for n in names if n not in PROBE_TARGETS]
                 if unknown:
                     console.print(

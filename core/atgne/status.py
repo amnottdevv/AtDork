@@ -104,6 +104,36 @@ def probe_engine(
             client_factory=client_factory,
         )
 
+    # The dark family resolves its own Tor transport, so `client_factory`
+    # (a clearnet test transport) does not apply to it.
+    from core.atgne.dark.registry import is_dark_engine
+
+    if is_dark_engine(name):
+        from core.atgne.dark import probe as dark_probe
+
+        record = {
+            "engine": name,
+            "status": "unknown",
+            "latency_ms": None,
+            "http_status": None,
+            "results": 0,
+            "error": None,
+            "checked_at": now_iso(),
+        }
+        record.update(
+            dark_probe(
+                name,
+                query=query,
+                region=region,
+                safesearch=safesearch,
+                timelimit=timelimit,
+                timeout=timeout,
+                proxy=proxy,
+                user_agent=user_agent,
+            )
+        )
+        return record
+
     record: Dict[str, Any] = {
         "engine": name,
         "status": "unknown",
@@ -241,6 +271,15 @@ def build_report(
         from core.searxng import capabilities as searxng_capabilities
 
         capabilities["searxng"] = searxng_capabilities()
+
+    # Same rule for the dark family: its matrix appears only when one of its
+    # engines was part of this run (or of the last one).
+    from core.atgne.dark.registry import is_dark_engine
+
+    if any(is_dark_engine(r.get("engine")) for r in records):
+        from core.atgne.dark import capabilities as dark_capabilities
+
+        capabilities.update(dark_capabilities())
     return {
         "updated_at": now_iso(),
         "query": query,

@@ -79,6 +79,7 @@ SECTION_DEFAULTS: Dict[str, Dict[str, Any]] = {
     "workflows": {},    # workflow definitions (core/workflow.py)
     "plugins": {},      # plugin system: enabled/disabled/paths/options
     "searxng": {},      # self-hosted metasearch instance (-m searxng)
+    "dark": {},         # dark-web engine family (-m atgne-dark)
 }
 
 # Keys accepted inside the `search:` section (subset of search-related knobs).
@@ -100,6 +101,10 @@ PLUGINS_SOURCE_KEYS = {"url", "ref", "index"}
 
 # Keys accepted inside the `searxng:` section (core/searxng.py).
 SEARXNG_KEYS = {"url", "engines", "language", "categories"}
+
+# Keys accepted inside the `dark:` section (core/atgne/dark/): the SOCKS
+# proxy every .onion engine needs, the default fan-out, and its timeout.
+DARK_KEYS = {"proxy", "engines", "timeout"}
 
 _SOURCE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
@@ -198,11 +203,11 @@ def _validate_layer(data: Dict[str, Any], source: str) -> None:
 
     for method_value in (search.get("method"), data.get("method")):
         if method_value is not None and str(method_value).strip().lower() not in (
-            "ddgs", "atgne", "searxng",
+            "ddgs", "atgne", "searxng", "atgne-dark",
         ):
             raise ConfigError(
                 f"{source}: search.method {method_value!r} is not supported "
-                "(supported: ddgs, Atgne, searxng)"
+                "(supported: ddgs, Atgne, searxng, atgne-dark)"
             )
 
     engines = _require_dict(data, "engines", source)
@@ -253,6 +258,25 @@ def _validate_layer(data: Dict[str, Any], source: str) -> None:
             raise ConfigError(
                 f"{source}: searxng.{key} must be a string"
             )
+
+    # Dark-web family for `-m atgne-dark`: the Tor SOCKS proxy, the default
+    # fan-out and the per-request timeout.  The proxy's reachability is
+    # checked by core/atgne/dark/tor.py when a query actually needs it, so a
+    # config written on a machine without Tor still loads.
+    dark = _require_dict(data, "dark", source)
+    bad = [k for k in dark if k not in DARK_KEYS]
+    if bad:
+        raise ConfigError(
+            f"{source}: unknown dark key(s): {', '.join(sorted(bad))} "
+            f"(known: {', '.join(sorted(DARK_KEYS))})"
+        )
+    for key in ("proxy", "engines"):
+        value = dark.get(key)
+        if value is not None and not isinstance(value, str):
+            raise ConfigError(f"{source}: dark.{key} must be a string")
+    timeout = dark.get("timeout")
+    if timeout is not None and not isinstance(timeout, (int, float)):
+        raise ConfigError(f"{source}: dark.timeout must be a number")
 
     # Workflows: structural check only (deep step-by-step validation lives in
     # core/workflow.py, invoked by `atdork workflow validate|run` — importing

@@ -157,10 +157,11 @@ def _check_search_types(scope: Dict[str, Any], where: str,
             if not isinstance(value, str) or not value.strip():
                 errors.append(f"{where}.{key}: must be a non-empty string")
             elif key == "method" and value.strip().lower() not in (
-                "ddgs", "atgne", "searxng",
+                "ddgs", "atgne", "searxng", "atgne-dark",
             ):
                 errors.append(
-                    f"{where}.{key}: must be 'ddgs', 'Atgne' or 'searxng'"
+                    f"{where}.{key}: must be 'ddgs', 'Atgne', 'searxng' "
+                    "or 'atgne-dark'"
                 )
         elif key == "fallback_chain":
             if isinstance(value, str):
