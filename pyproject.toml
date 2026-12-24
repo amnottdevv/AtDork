@@ -10,7 +10,7 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [
-    {name = "alzzmarket", email = "alzzmarket@proton.me"}
+    {name = "al", email = "alzrwr111@gnail.com"}
 ]
 keywords = ["osint", "dork", "pentest", "security", "duckduckgo", "metasearch", "ghdb"]
 classifiers = [
