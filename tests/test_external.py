@@ -7,6 +7,7 @@ No network is used: ``file://`` URLs point at git repos / files created in
 ``tmp_path`` (git tests are skipped when git is unavailable).
 """
 
+import hashlib
 import io
 import shutil
 import subprocess
@@ -447,6 +448,97 @@ def test_publish_missing_tool(tmp_path):
     with pytest.raises(ExternalError, match="not found"):
         publish("@plugins/ghost", repo=str(repo),
                 package_dir=str(tmp_path / "store"))
+
+
+def test_publish_rejects_traversal_refs(tmp_path):
+    repo = init_repo(tmp_path / "repo")
+    write_plugin(repo / "@plugins" / "tool", name="tool")
+    store = tmp_path / "store"
+    for bad in ("@plugins/..", "@plugins//etc", "@plugins/tool/../other"):
+        with pytest.raises(PackageError):
+            publish(bad, repo=str(repo), package_dir=str(store))
+    assert not store.exists()
+
+
+def test_publish_rejects_symlinks(tmp_path):
+    repo = init_repo(tmp_path / "repo")
+    tool = repo / "@plugins" / "tool"
+    write_plugin(tool, name="tool")
+    outside = tmp_path / "outside.txt"
+    outside.write_text("secret\n", encoding="utf-8")
+    link = tool / "leak.txt"
+    try:
+        link.symlink_to(outside)
+    except OSError as exc:
+        pytest.skip(f"symlinks unavailable: {exc}")
+
+    with pytest.raises(ExternalError, match="symlink"):
+        publish("@plugins/tool", repo=str(repo))
+
+
+def test_publish_sanitizes_description_index_fields(tmp_path):
+    repo = init_repo(tmp_path / "repo")
+    tool = repo / "@plugins" / "tool"
+    tool.mkdir(parents=True)
+    (tool / "tool.py").write_text(
+        'PLUGIN = {"name": "tool", "version": "1.0.0", '
+        '"description": "safe\\n@cve/evil.txt|x|1|1|pwn|tail"}\n',
+        encoding="utf-8",
+    )
+
+    lines, _ = publish("@plugins/tool", repo=str(repo))
+
+    assert len(lines) == 1
+    assert "\n" not in lines[0]
+    fields = lines[0].split("|")
+    assert len(fields) == 5
+    assert fields[0] == "@plugins/tool/tool.py"
+    assert fields[4] == "safe @cve/evil.txt x 1 1 pwn tail"
+
+
+def test_install_repo_rejects_symlinks(tmp_path):
+    repo = init_repo(tmp_path / "repo")
+    tool = repo / "tool"
+    write_plugin(tool, name="tool")
+    outside = tmp_path / "outside.txt"
+    outside.write_text("secret\n", encoding="utf-8")
+    try:
+        (tool / "leak.txt").symlink_to(outside)
+    except OSError as exc:
+        pytest.skip(f"symlinks unavailable: {exc}")
+    commit_all(repo)
+
+    store = tmp_path / "store"
+    with pytest.raises(ExternalError, match="symlink"):
+        install_url(f"file://{repo}", package_dir=str(store))
+    assert not (store / "plugins" / "tool" / "leak.txt").exists()
+
+
+def test_install_from_source_rejects_symlink_entry(tmp_path):
+    repo = build_registry(tmp_path / "registry")
+    tool = repo / "@plugins" / "tool"
+    outside = tmp_path / "outside.py"
+    outside.write_text("# outside\n", encoding="utf-8")
+    link = tool / "link.py"
+    try:
+        link.symlink_to(outside)
+    except OSError as exc:
+        pytest.skip(f"symlinks unavailable: {exc}")
+    digest = hashlib.sha256(outside.read_bytes()).hexdigest()
+    index = repo / "Index.idn"
+    with index.open("a", encoding="utf-8") as fh:
+        fh.write(
+            f"@plugins/tool/link.py|{digest}|{outside.stat().st_size}|0|linked\n"
+        )
+    commit_all(repo, "symlink entry")
+
+    with pytest.raises(ExternalError, match="symlink"):
+        install_from_source(
+            "demo", "@plugins/tool",
+            config=source_config(f"file://{repo}"),
+            workspace=SimpleNamespace(root=str(tmp_path / "env")),
+            package_dir=str(tmp_path / "store"),
+        )
 
 
 # --------------------------------------------------------------------------- #

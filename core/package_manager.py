@@ -333,7 +333,10 @@ def parse_ref(raw: str) -> Ref:
                 f"Invalid reference '{raw}': '@' must be followed by a valid "
                 "folder name (letters, digits, '.', '_', '-')."
             )
-        return Ref(folder=folder_part, name=name_part or None, exact_folder=True)
+        name = name_part or None
+        if name is not None and not _safe(name):
+            raise RefError(f"Unsafe package reference: '{raw}'")
+        return Ref(folder=folder_part, name=name, exact_folder=True)
 
     if "@" in raw:
         hint, _, name = raw.partition("@")
@@ -342,11 +345,16 @@ def parse_ref(raw: str) -> Ref:
                 f"Invalid reference '{raw}': '@' must be preceded by a valid "
                 "folder prefix (letters, digits, '.', '_', '-')."
             )
-        return Ref(folder=hint, name=name or None, exact_folder=False)
+        name = name or None
+        if name is not None and not _safe(name):
+            raise RefError(f"Unsafe package reference: '{raw}'")
+        return Ref(folder=hint, name=name, exact_folder=False)
 
     # Bare reference: 'file.txt' or a legacy 'sub/file.txt' path.
     # The directory part is treated as a hint only via the file name.
     base = Path(raw.replace("\\", "/")).name
+    if not base or not _safe(base):
+        raise RefError(f"Unsafe package reference: '{raw}'")
     return Ref(folder=None, name=base, exact_folder=False)
 
 
@@ -360,8 +368,15 @@ def _candidate_names(name: str) -> List[str]:
 
 
 def _safe(name: str) -> bool:
-    parts = name.replace("\\", "/").split("/")
-    return ".." not in parts and not name.startswith("/") and "://" not in name
+    """True for a relative reference path that cannot escape its base."""
+    if not isinstance(name, str) or not name or "\0" in name:
+        return False
+    normalized = name.replace("\\", "/")
+    if normalized.startswith("/") or "://" in normalized:
+        return False
+    if len(normalized) >= 2 and normalized[1] == ":" and normalized[0].isalpha():
+        return False
+    return ".." not in normalized.split("/")
 
 
 def is_within(base: Path, target: Path) -> bool:

@@ -197,6 +197,82 @@ def _plugin_meta(path: Path, label: str) -> Dict[str, Any]:
     return meta
 
 
+def _valid_tool_component(name: Any) -> bool:
+    """True when *name* is a single safe folder name for a plugin tool."""
+    return (
+        isinstance(name, str)
+        and bool(name)
+        and name not in (".", "..")
+        and not name.startswith(".")
+        and "/" not in name
+        and "\\" not in name
+        and ":" not in name
+        and "\0" not in name
+        and not any(ord(ch) < 32 or ord(ch) == 127 for ch in name)
+        and _safe(name)
+    )
+
+
+def _regular_files(tool_dir: Path, label: str) -> List[Path]:
+    """Visible regular files under *tool_dir*, rejecting symlinks/escapes."""
+    if tool_dir.is_symlink():
+        raise ExternalError(f"{label}: plugin folder is a symlink — refusing.")
+    root = tool_dir.resolve()
+    files: List[Path] = []
+    for dirpath, dirnames, filenames in os.walk(tool_dir, followlinks=False):
+        current = Path(dirpath)
+        for dirname in list(dirnames):
+            path = current / dirname
+            if path.is_symlink():
+                rel = path.relative_to(tool_dir).as_posix()
+                raise ExternalError(
+                    f"{label}: symlink not allowed in plugin folder: {rel}"
+                )
+        for filename in filenames:
+            path = current / filename
+            rel_path = path.relative_to(tool_dir)
+            if path.is_symlink():
+                raise ExternalError(
+                    f"{label}: symlink not allowed in plugin folder: "
+                    f"{rel_path.as_posix()}"
+                )
+            if not path.is_file() or filename.startswith("."):
+                continue
+            if any(part.startswith(".") or part in SKIP_PARTS
+                   for part in rel_path.parts[:-1]):
+                continue
+            rel = rel_path.as_posix()
+            if any(ch in rel for ch in (INDEX_FIELD_SEPARATOR, "\n", "\r", "\0")):
+                raise ExternalError(
+                    f"{label}: unsafe file name in plugin folder: {rel!r}"
+                )
+            resolved = path.resolve()
+            if resolved != root and root not in resolved.parents:
+                raise ExternalError(
+                    f"{label}: path escapes plugin folder: {rel!r}"
+                )
+            files.append(path)
+    files.sort(key=lambda p: p.relative_to(tool_dir).as_posix())
+    return files
+
+
+def _sanitize_index_text(value: Any) -> str:
+    """Flatten a description so it cannot inject fields or new rows."""
+    text = str(value or "")
+    cleaned = []
+    for ch in text:
+        if (
+            ch == INDEX_FIELD_SEPARATOR
+            or ch in "\r\n"
+            or ord(ch) < 32
+            or ord(ch) == 127
+        ):
+            cleaned.append(" ")
+        else:
+            cleaned.append(ch)
+    return " ".join("".join(cleaned).split())
+
+
 def _tool_candidates(root: Path) -> Tuple[List[Tuple[Path, Dict[str, Any]]],
                                           List[str]]:
     """(valid, invalid) plugin entry points found anywhere under *root*."""
@@ -204,6 +280,8 @@ def _tool_candidates(root: Path) -> Tuple[List[Tuple[Path, Dict[str, Any]]],
     invalid: List[str] = []
     for py in sorted(root.rglob("*.py")):
         rel = py.relative_to(root)
+        if py.is_symlink() or not is_within(root, py):
+            continue
         if py.name.startswith("_") or py.name == "conftest.py":
             continue
         if any(part.startswith(".") or part in SKIP_PARTS
@@ -224,9 +302,12 @@ def _tool_candidates(root: Path) -> Tuple[List[Tuple[Path, Dict[str, Any]]],
 def _select_tool(root: Path, subpath: str) -> List[Tuple[Path, Dict[str, Any]]]:
     """Resolve a '#subpath' selector to plugin entry points inside *root*."""
     root = root.resolve()
-    target = (root / subpath).resolve()
+    selected = root / subpath
+    target = selected.resolve()
     if target != root and root not in target.parents:
         raise ExternalError(f"subpath escapes the repository: {subpath!r}")
+    if selected.is_symlink():
+        raise ExternalError(f"subpath is a symlink: {subpath!r} — refusing.")
     if target.is_file():
         if target.suffix.lower() != ".py":
             raise ExternalError(f"not a plugin module: {subpath!r}")
@@ -251,12 +332,11 @@ def _install_tool_dir(tool_dir: Path, meta: Dict[str, Any], *,
                       label: str) -> List[InstallOutcome]:
     """Copy one tool folder into the store, capped and checksum-verified."""
     name = str(meta["name"])
-    store = get_package_dir(package_dir) / STORE_PLUGIN_FOLDER / name
-    files = [p for p in sorted(tool_dir.rglob("*"))
-             if p.is_file()
-             and not p.name.startswith(".")
-             and not any(part.startswith(".") or part in SKIP_PARTS
-                         for part in p.relative_to(tool_dir).parts[:-1])]
+    package_root = get_package_dir(package_dir)
+    store = package_root / STORE_PLUGIN_FOLDER / name
+    if not is_within(package_root, store) or store.is_symlink():
+        raise ExternalError(f"{label}: unsafe plugin destination — refusing.")
+    files = _regular_files(tool_dir, label)
     if not files:
         raise ExternalError(f"{label}: no files found in {tool_dir}")
 
@@ -276,6 +356,10 @@ def _install_tool_dir(tool_dir: Path, meta: Dict[str, Any], *,
             )
         src_sha = sha256_file(src)
         dest = store / rel
+        if not is_within(package_root, dest) or dest.is_symlink():
+            raise ExternalError(
+                f"{label}: unsafe destination for {rel} — refusing."
+            )
         if dest.is_file() and not force and sha256_file(dest) == src_sha:
             status = "exists"
         else:
@@ -452,6 +536,10 @@ def install_from_source(source: str, raw_ref: str, *, force: bool = False,
                 "— refusing to install (every file must record a sha256)."
             )
         src = repo / f"@{entry.folder}" / entry.name
+        if src.is_symlink():
+            raise ExternalError(
+                f"source '{source}': {entry.ref} is a symlink — refusing to install."
+            )
         if not is_within(repo, src):
             raise ExternalError(
                 f"source '{source}': unsafe source path for {entry.ref} — refusing."
@@ -469,7 +557,7 @@ def install_from_source(source: str, raw_ref: str, *, force: bool = False,
                 "to install."
             )
         dest = store / entry.folder / entry.name
-        if not is_within(store, dest):
+        if not is_within(store, dest) or dest.is_symlink():
             raise ExternalError(
                 f"source '{source}': unsafe destination for {entry.ref} — refusing."
             )
@@ -488,18 +576,14 @@ def install_from_source(source: str, raw_ref: str, *, force: bool = False,
 # --------------------------------------------------------------------------- #
 
 def _publish_entries(tool_dir: Path) -> List[IndexEntry]:
-    files = [p for p in sorted(tool_dir.rglob("*"))
-             if p.is_file()
-             and not p.name.startswith(".")
-             and not any(part.startswith(".") or part in SKIP_PARTS
-                         for part in p.relative_to(tool_dir).parts[:-1])]
+    files = _regular_files(tool_dir, f"publish '{tool_dir.name}'")
     if not files:
         raise ExternalError(f"no files to publish in {tool_dir}")
 
     tool = tool_dir.name
     description = ""
     entry_py = tool_dir / f"{tool}.py"
-    if entry_py.is_file():
+    if entry_py.is_file() and not entry_py.is_symlink():
         try:
             description = str(load_plugin_meta(entry_py).get("description", ""))
         except PluginError:
@@ -522,7 +606,7 @@ def _index_lines(entries: List[IndexEntry]) -> List[str]:
     return [
         f"{e.ref}{INDEX_FIELD_SEPARATOR}{e.sha256}{INDEX_FIELD_SEPARATOR}"
         f"{e.size_bytes}{INDEX_FIELD_SEPARATOR}{e.dork_lines}{INDEX_FIELD_SEPARATOR}"
-        f"{e.description}"
+        f"{_sanitize_index_text(e.description)}"
         for e in entries
     ]
 
@@ -557,19 +641,36 @@ def publish(raw_ref: str, *, repo: Optional[str] = None,
             "publish expects a plugin tool folder ref, e.g. '@plugins/mytool'."
         )
     tool = ref.name
-    candidates = []
+    if not _valid_tool_component(tool):
+        raise ExternalError(
+            f"publish expects a single plugin tool folder under '@plugins': "
+            f"{tool!r} is unsafe."
+        )
+    candidates: List[Tuple[Path, Path]] = []
     try:
         from core.package_manager import find_db_repo
-        candidates.append(find_db_repo(repo) / "@plugins" / tool)
+        repo_root = find_db_repo(repo)
+        candidates.append((repo_root, repo_root / "@plugins" / tool))
     except PackageError:
         pass
-    candidates.append(get_package_dir(package_dir) / STORE_PLUGIN_FOLDER / tool)
+    package_root = get_package_dir(package_dir)
+    candidates.append((package_root, package_root / STORE_PLUGIN_FOLDER / tool))
 
-    tool_dir = next((c for c in candidates if c.is_dir()), None)
+    tool_dir = None
+    for root, candidate in candidates:
+        if not is_within(root, candidate):
+            raise ExternalError(
+                f"plugin folder '{tool}' escapes its root — refusing."
+            )
+        if candidate.is_symlink():
+            raise ExternalError(f"plugin folder '{tool}' is a symlink — refusing.")
+        if candidate.is_dir():
+            tool_dir = candidate
+            break
     if tool_dir is None:
         raise ExternalError(
             f"plugin folder '{tool}' not found (looked in the Atdork-DB "
-            f"checkout and the store: {get_package_dir(package_dir)})."
+            f"checkout and the store: {package_root})."
         )
 
     entries = _publish_entries(tool_dir)
