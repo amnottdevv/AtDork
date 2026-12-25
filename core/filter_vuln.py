@@ -129,6 +129,32 @@ def _is_default_wordlist_dir(wordlist_dir: str) -> bool:
     return os.path.normpath(wordlist_dir) == os.path.normpath(DEFAULT_WORDLIST_DIR)
 
 
+def _safe_filter_name(filter_arg: str) -> bool:
+    """True when *filter_arg* is a single file name stem, never a path."""
+    if not isinstance(filter_arg, str) or not filter_arg:
+        return False
+    if filter_arg != filter_arg.strip():
+        return False
+    if filter_arg in (".", ".."):
+        return False
+    if any(ch in filter_arg for ch in ("/", "\\", ":", "\0")):
+        return False
+    if os.path.isabs(filter_arg):
+        return False
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in filter_arg):
+        return False
+    return True
+
+
+def _is_within_dir(root: str, path: str) -> bool:
+    try:
+        root_cmp = os.path.normcase(root)
+        path_cmp = os.path.normcase(path)
+        return os.path.commonpath([root_cmp, path_cmp]) == root_cmp
+    except ValueError:
+        return False
+
+
 def _package_resource_id(package: str, resource_name: str) -> str:
     return f"{PACKAGE_PREFIX}{package}/{resource_name}"
 
@@ -161,6 +187,12 @@ def resolve_filter_arg(filter_arg: str, wordlist_dir: str = DEFAULT_WORDLIST_DIR
     Returns:
         Tuple (base_name, filter_type, resource_id_or_path)
     """
+    if not _safe_filter_name(filter_arg):
+        raise FileNotFoundError(
+            f"Invalid wordlist filter name {filter_arg!r}: expected a single "
+            "file name without path separators or drive prefixes."
+        )
+
     if filter_arg.endswith("-link") or filter_arg.endswith("-url"):
         filter_type = "link"
         base_name = re.sub(r"-(link|url)$", "", filter_arg)
@@ -174,7 +206,13 @@ def resolve_filter_arg(filter_arg: str, wordlist_dir: str = DEFAULT_WORDLIST_DIR
         if _resource_exists(filename, wordlist_dir):
             return base_name, filter_type, _package_resource_id(WORDLIST_PACKAGE, filename)
     else:
-        filepath = os.path.abspath(os.path.join(wordlist_dir, filename))
+        root = os.path.realpath(wordlist_dir)
+        filepath = os.path.realpath(os.path.join(root, filename))
+        if not _is_within_dir(root, filepath):
+            raise FileNotFoundError(
+                f"Wordlist file '{filename}' resolves outside the configured "
+                "wordlist directory."
+            )
         if os.path.isfile(filepath):
             return base_name, filter_type, filepath
 

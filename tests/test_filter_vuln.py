@@ -10,7 +10,7 @@ import re
 
 import pytest
 
-from core.filter_vuln import filter_vulnerable, get_wordlist
+from core.filter_vuln import filter_vulnerable, get_wordlist, resolve_filter_arg
 
 _UNSAFE = re.compile(r"[\\\[\]()|*+?{}^$]")
 
@@ -116,6 +116,32 @@ def test_link_mode_only_checks_href(tmp_path):
 def test_empty_inputs_keep_the_old_contract():
     assert filter_vulnerable([], filter_arg="wordpress") == ([], [], "unknown")
     assert filter_vulnerable("not-a-list", filter_arg="wordpress") == ([], [], "unknown")
+
+
+def test_filter_name_rejects_path_traversal(tmp_path):
+    wordlists = tmp_path / "wordlists"
+    wordlists.mkdir()
+    outside = tmp_path / "secret.txt"
+    outside.write_text("secret\n", encoding="utf-8")
+
+    for bad in ("../secret", str(outside), "..\\secret"):
+        with pytest.raises(FileNotFoundError, match="Invalid wordlist filter"):
+            resolve_filter_arg(bad, wordlist_dir=str(wordlists))
+
+
+def test_filter_name_rejects_symlink_escape(tmp_path):
+    wordlists = tmp_path / "wordlists"
+    wordlists.mkdir()
+    outside = tmp_path / "secret.txt"
+    outside.write_text("secret\n", encoding="utf-8")
+    link = wordlists / "escape.txt"
+    try:
+        link.symlink_to(outside)
+    except OSError as exc:
+        pytest.skip(f"symlinks unavailable: {exc}")
+
+    with pytest.raises(FileNotFoundError, match="outside"):
+        resolve_filter_arg("escape", wordlist_dir=str(wordlists))
 
 
 def test_repeated_calls_reuse_cached_index(tmp_path):
