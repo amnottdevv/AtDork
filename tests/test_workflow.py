@@ -578,6 +578,27 @@ def test_engine_output_escaping_env_is_rejected(tmp_path, monkeypatch):
     assert "escapes the environment" in summary["steps"][0]["error"]
 
 
+@pytest.mark.parametrize("relative", [True, False])
+def test_engine_output_outside_cwd_without_env_is_rejected(
+    tmp_path, monkeypatch, relative
+):
+    """Auto-discovered workflows must not write outside the CWD without env."""
+    workdir = tmp_path / "repo"
+    workdir.mkdir()
+    monkeypatch.chdir(workdir)
+    install_fake_run_batch(monkeypatch)
+    outside = tmp_path / "outside.txt"
+    target = "../outside.txt" if relative else str(outside)
+    definition = make_wf(steps=[{
+        "name": "s1", "query": "q",
+        "outputs": [{"file": target, "format": "txt"}],
+    }])
+    summary = WorkflowEngine("wf", definition).run()
+    assert summary["status"] == "failed"
+    assert "escapes the working directory" in summary["steps"][0]["error"]
+    assert not outside.exists()
+
+
 def test_engine_state_file_lives_in_env(tmp_path):
     env = create_env(tmp_path / "ws", name="demo")
     engine = WorkflowEngine("wf", make_wf(), workspace=env)

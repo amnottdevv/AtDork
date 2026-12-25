@@ -628,7 +628,7 @@ class WorkflowEngine:
         written: List[str] = []
         for out in step.get("outputs") or []:
             file_expr = substitute(str(out.get("file", "")), ctx)
-            path = Path(file_expr)
+            path = Path(file_expr).expanduser()
             if not path.is_absolute():
                 base = (Path(self.workspace.results_dir) if self.workspace is not None
                         else Path.cwd())
@@ -644,6 +644,22 @@ class WorkflowEngine:
                     raise WorkflowError(
                         f"output path escapes the environment root: {file_expr} ({e})"
                     ) from e
+            else:
+                # Without an environment, workflow definitions may still be
+                # auto-discovered from the CWD (e.g. a cloned repository), so
+                # outputs must not escape the working directory.
+                try:
+                    resolved = path.resolve()
+                except OSError as e:
+                    raise WorkflowError(
+                        f"cannot resolve output path {file_expr}: {e}"
+                    ) from e
+                base = Path.cwd().resolve()
+                if resolved != base and base not in resolved.parents:
+                    raise WorkflowError(
+                        f"output path escapes the working directory: {file_expr}"
+                    )
+                path = resolved
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 save_results(results, query=label, output_path=str(path),
