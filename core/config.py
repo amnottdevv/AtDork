@@ -93,6 +93,9 @@ SEARCH_KEYS = {
 # Keys accepted inside the `output:` section.
 OUTPUT_KEYS = {"format", "dir", "output_dir", "no_snippet"}
 
+# Supported result file formats (mirrors the CLI --format choices).
+OUTPUT_FORMATS = ("txt", "json", "csv")
+
 # Keys accepted inside the `plugins:` section.
 PLUGINS_KEYS = {"enabled", "disabled", "paths", "options", "sources"}
 
@@ -182,6 +185,22 @@ def _validate_layer(data: Dict[str, Any], source: str) -> None:
             raise ConfigError(f"{source}: unsupported config version {version!r} (supported: 1, 2)")
 
     is_v2 = version == 2 or any(k in SECTION_DEFAULTS for k in data)
+
+    # `format` is an enum for argparse, but config values bypass argparse's
+    # `choices` check and are interpolated straight into output filenames
+    # (e.g. "<query>.<format>" in batch --output-dir).  Validate it for every
+    # layer, including legacy v1 files, so a bad value can never traverse out
+    # of the output directory.
+    format_entries = [("format", data.get("format"))]
+    output_map = data.get("output")
+    if isinstance(output_map, dict):
+        format_entries.append(("output.format", output_map.get("format")))
+    for label, value in format_entries:
+        if value is not None and value not in OUTPUT_FORMATS:
+            raise ConfigError(
+                f"{source}: {label} {value!r} is not supported "
+                f"(choose from: {', '.join(OUTPUT_FORMATS)})"
+            )
 
     if not is_v2:
         return  # legacy v1: unknown keys are ignored later, as before

@@ -257,6 +257,36 @@ def test_global_only_discovery(tmp_path):
     assert config["max_results"] == 44
 
 
+def test_invalid_format_value_rejected_v2(tmp_path):
+    """Config `format` bypasses argparse choices, so it is validated here."""
+    for body in (
+        "version: 2\nformat: ../../.bashrc\n",
+        "version: 2\noutput:\n  format: ../../.bashrc\n",
+        "version: 2\noutput:\n  format: [json]\n",
+    ):
+        file = tmp_path / "atdork.yml"
+        file.write_text(body)
+        with patch.dict(os.environ, ENV_CLEAN, clear=True):
+            with pytest.raises(ConfigError, match="not supported"):
+                load_config(filepath=str(file))
+
+
+def test_invalid_format_value_rejected_v1(tmp_path):
+    file = tmp_path / "atdork.yml"
+    file.write_text("format: ../../.bashrc\noutput_dir: .\n")
+    with patch.dict(os.environ, ENV_CLEAN, clear=True):
+        with pytest.raises(ConfigError, match="not supported"):
+            load_config(filepath=str(file))
+
+
+def test_valid_format_values_accepted(tmp_path):
+    for fmt in ("txt", "json", "csv"):
+        file = tmp_path / "atdork.yml"
+        file.write_text(f"version: 2\noutput:\n  format: {fmt}\n")
+        with patch.dict(os.environ, ENV_CLEAN, clear=True):
+            assert load_config(filepath=str(file))["format"] == fmt
+
+
 def test_atdork_config_env_selects_path(tmp_path):
     file = tmp_path / "chosen.yml"
     file.write_text("max_results: 55\n")

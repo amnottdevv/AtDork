@@ -207,6 +207,7 @@ from pyfiglet import Figlet
 
 from core.config import (
     load_config, get_setting, override_setting, ConfigError, SECTION_DEFAULTS,
+    OUTPUT_FORMATS,
 )
 from core.env import EnvError, guard_if_env, resolve_env
 from core.proxy_manager import create_proxy_manager
@@ -3254,6 +3255,16 @@ def main():
 
     # 5. Parse seluruh command line
     args = parser.parse_args(remaining)
+
+    # 5a. argparse `choices` only applies to values written on the command
+    #     line; defaults injected from config files / env bypass it.  Re-check
+    #     `--format` so it cannot smuggle path components into output names.
+    if args.format not in OUTPUT_FORMATS:
+        console.print(
+            f"[red]Error: unsupported output format: {args.format!r} "
+            f"(choose from: {', '.join(OUTPUT_FORMATS)})[/red]"
+        )
+        sys.exit(2)
 
     # 5b. Environment aktif → semua tulisan dipaksa ke dalam root env
     #     (strict path guard: nilai dari CLI yang keluar root = error).
