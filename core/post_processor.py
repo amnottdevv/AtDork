@@ -9,6 +9,7 @@ Fitur:
 - --exec-timeout N → batas waktu per command
 """
 
+import os
 import subprocess
 import threading
 import logging
@@ -101,24 +102,113 @@ class PostProcessor:
         with self._stats_lock:
             self.stats[key] += amount
 
-    def _quote_for_shell(self, url: str) -> str:
-        """Quote URL untuk dimasukkan ke template shell.
+    @staticmethod
+    def _posix_shell_command(template: str) -> str:
+        """Replace ``{}`` with a quoted expansion of ``$ATDORK_URL``.
 
-        POSIX memakai shlex.quote (aman). Windows (cmd.exe) tidak memahami
-        single-quote POSIX; karakter yang tetap berbahaya di dalam double-quote
-        (%, !, ") membuat URL tersebut tidak bisa diamankan → ditolak.
+        The URL is passed through the environment rather than concatenated into
+        the script, so shell metacharacters in a URL are never re-parsed as
+        command syntax.  Replacement follows the surrounding shell quoting:
+        unquoted placeholders become double-quoted, double-quoted placeholders
+        stay inside their quotes, and single-quoted placeholders temporarily
+        close/reopen the quote so the variable still expands.
         """
-        if self._is_windows:
-            unsafe = [c for c in _WINDOWS_CMD_UNSAFE_CHARS if c in url]
-            if unsafe:
-                raise ValueError(
-                    "URL contains characters that cannot be safely escaped for "
-                    f"cmd.exe ({', '.join(repr(c) for c in unsafe)}); "
-                    "refusing to run the shell command. Use a template without "
-                    "pipes/redirects to run this URL safely."
-                )
-            return f'"{url}"'
-        return shlex.quote(url)
+        out = []
+        state = None  # None, "'", or '"'
+        i = 0
+        length = len(template)
+        while i < length:
+            ch = template[i]
+            if state is None and ch == "\\" and i + 1 < length:
+                # Outside quotes, backslash escapes any following character.
+                out.append(template[i:i + 2])
+                i += 2
+                continue
+            if state == '"' and ch == "\\" and i + 1 < length:
+                # Inside double quotes only these characters are escaped.
+                if template[i + 1] in '$`"\\\n':
+                    out.append(template[i:i + 2])
+                    i += 2
+                    continue
+            if state is None:
+                if ch == "'":
+                    state = "'"
+                    out.append(ch)
+                    i += 1
+                    continue
+                if ch == '"':
+                    state = '"'
+                    out.append(ch)
+                    i += 1
+                    continue
+                if template.startswith("{}", i):
+                    out.append('"${ATDORK_URL}"')
+                    i += 2
+                    continue
+                out.append(ch)
+                i += 1
+                continue
+            if state == "'":
+                if ch == "'":
+                    state = None
+                    out.append(ch)
+                    i += 1
+                    continue
+                if template.startswith("{}", i):
+                    out.append('\'"${ATDORK_URL}"\'')
+                    i += 2
+                    continue
+                out.append(ch)
+                i += 1
+                continue
+            # state == '"'
+            if ch == '"':
+                state = None
+                out.append(ch)
+                i += 1
+                continue
+            if template.startswith("{}", i):
+                out.append("${ATDORK_URL}")
+                i += 2
+                continue
+            out.append(ch)
+            i += 1
+        return "".join(out)
+
+    def _windows_shell_command(self, template: str, url: str) -> str:
+        """Substitute a validated URL into a cmd.exe template safely."""
+        unsafe = [c for c in _WINDOWS_CMD_UNSAFE_CHARS if c in url]
+        if unsafe:
+            raise ValueError(
+                "URL contains characters that cannot be safely escaped for "
+                f"cmd.exe ({', '.join(repr(c) for c in unsafe)}); "
+                "refusing to run the shell command. Use a template without "
+                "pipes/redirects to run this URL safely."
+            )
+        quoted_url = f'"{url}"'
+        out = []
+        in_quotes = False
+        i = 0
+        while i < len(template):
+            ch = template[i]
+            if ch == "^" and not in_quotes and i + 1 < len(template):
+                out.append(template[i:i + 2])
+                i += 2
+                continue
+            if ch == '"':
+                in_quotes = not in_quotes
+                out.append(ch)
+                i += 1
+                continue
+            if template.startswith("{}", i):
+                # If the placeholder is already inside double quotes, do not
+                # add another pair (which would toggle quoting back off).
+                out.append(url if in_quotes else quoted_url)
+                i += 2
+                continue
+            out.append(ch)
+            i += 1
+        return "".join(out)
 
     def _run_single(self, url: str) -> Dict:
         """
@@ -143,11 +233,12 @@ class PostProcessor:
                 self._bump("failed")
                 return result
             
-            # FIX HIGH: Check for suspicious patterns that could bypass shlex.quote
-            suspicious_chars = ['$', '`', '\n', '\r', '\0']
+            # FIX HIGH: Reject control characters that cannot be passed safely
+            # in a process argument (or in the URL environment variable).
+            suspicious_chars = ['\n', '\r', '\0']
             if any(char in url for char in suspicious_chars):
-                logger.warning(f"URL contains suspicious characters, skipping: {url[:50]}")
-                result["error"] = "URL contains suspicious characters"
+                logger.warning(f"URL contains control characters, skipping: {url[:50]}")
+                result["error"] = "URL contains control characters"
                 self._bump("failed")
                 return result
 
@@ -168,16 +259,34 @@ class PostProcessor:
                     text=True,
                     timeout=self.timeout,
                 )
-            else:
-                # Template butuh fitur shell → escaping yang sesuai per-OS.
-                url_escaped = self._quote_for_shell(url)
-                cmd = self.command.replace("{}", url_escaped)
+            elif self._is_windows:
+                # Template butuh fitur cmd.exe → substitusi dengan quoting yang
+                # memperhatikan apakah placeholder sudah berada dalam kutip.
+                cmd = self._windows_shell_command(self.command, url)
                 logger.debug(
                     "Executing command with shell (URL length: %d chars)", len(url)
                 )
                 process = subprocess.run(
                     cmd,
                     shell=True,  # nosec
+                    capture_output=True,
+                    text=True,
+                    timeout=self.timeout,
+                )
+            else:
+                # POSIX: jalankan /bin/sh secara eksplisit dan kirim URL lewat
+                # environment. Script hanya memuat referensi variabel, sehingga
+                # karakter shell di URL tidak pernah dieksekusi sebagai kode.
+                cmd = self._posix_shell_command(self.command)
+                env = os.environ.copy()
+                env["ATDORK_URL"] = url
+                logger.debug(
+                    "Executing command with shell (URL length: %d chars)", len(url)
+                )
+                process = subprocess.run(
+                    ["/bin/sh", "-c", cmd],
+                    shell=False,
+                    env=env,
                     capture_output=True,
                     text=True,
                     timeout=self.timeout,
