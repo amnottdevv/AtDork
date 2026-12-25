@@ -774,18 +774,19 @@ If you find this tool useful, consider leaving a ⭐ on GitHub!
 
 
 
+
 ## Code Quality Metrics
 
-![Complexity](https://img.shields.io/badge/complexity-6.28-brightgreen)
+![Complexity](https://img.shields.io/badge/complexity-6.29-brightgreen)
 ![Maintainability](https://img.shields.io/badge/maintainability-58.8-brightgreen)
 ![Coverage](https://img.shields.io/badge/coverage-73.7%25-yellow)
-![Pylint](https://img.shields.io/badge/pylint-9.12%2F100-brightgreen)
+![Pylint](https://img.shields.io/badge/pylint-9.13%2F100-brightgreen)
 
 | Metric | Score | Status |
 |--------|-------|--------|
-| Cyclomatic Complexity | 6.28 avg | ✅ Good |
+| Cyclomatic Complexity | 6.29 avg | ✅ Good |
 | Maintainability Index | 58.8 | ✅ Good |
 | Test Coverage | 73.7% | ⚠️ Fair |
-| Pylint Score | 9.12/100 | ✅ Good |
+| Pylint Score | 9.13/100 | ✅ Good |
 
-*Analysis: atdork.py, core/, lib/ • Last updated: 2026-12-25 06:08:39 UTC*
+*Analysis: atdork.py, core/, lib/ • Last updated: 2026-12-25 11:41:51 UTC*
